@@ -282,7 +282,7 @@ class _LibraryToolbarDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _LibraryToolbarDelegate oldDelegate) => true;
 }
 
-class _LibraryMenu extends StatelessWidget {
+class _LibraryMenu extends StatefulWidget {
   const _LibraryMenu({
     required this.filter,
     required this.sort,
@@ -302,88 +302,112 @@ class _LibraryMenu extends StatelessWidget {
   final ValueChanged<String> onDirectionSelected;
 
   @override
-  Widget build(BuildContext context) => MenuAnchor(
-    alignmentOffset: const Offset(0, 6),
-    menuChildren: [
-      SubmenuButton(
-        menuChildren: [
-          for (final value in _LibraryFilter.values)
-            MenuItemButton(
-              leadingIcon: Icon(
-                filter == value
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_unchecked_rounded,
-              ),
-              onPressed: () => onFilterSelected(value),
-              child: Text(filterLabel(value)),
-            ),
-        ],
-        child: Text('筛选：${filterLabel(filter)}'),
-      ),
-      SubmenuButton(
-        menuChildren: [
-          for (final value in _sceneSorts.take(6))
-            MenuItemButton(
-              leadingIcon: Icon(
-                sort.field == value.field
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_unchecked_rounded,
-              ),
-              onPressed: () => onSortSelected(value),
-              child: Text(value.label),
-            ),
-          SubmenuButton(
-            menuChildren: [
-              for (final value in _sceneSorts.skip(6))
-                MenuItemButton(
-                  onPressed: () => onSortSelected(value),
-                  child: Text(value.label),
-                ),
-            ],
-            child: const Text('更多排序'),
-          ),
-        ],
-        child: Text('排序：${sort.label}'),
-      ),
-      if (sort.field != 'random')
+  State<_LibraryMenu> createState() => _LibraryMenuState();
+}
+
+class _LibraryMenuState extends State<_LibraryMenu> {
+  final _controller = MenuController();
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_open,
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop || !_open) return;
+      _controller.close();
+    },
+    child: MenuAnchor(
+      controller: _controller,
+      onOpen: () {
+        if (mounted) setState(() => _open = true);
+      },
+      onClose: () {
+        if (mounted) setState(() => _open = false);
+      },
+      alignmentOffset: const Offset(0, 6),
+      menuChildren: [
         SubmenuButton(
           menuChildren: [
-            MenuItemButton(
-              leadingIcon: Icon(
-                direction == 'ASC'
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_unchecked_rounded,
+            for (final value in _LibraryFilter.values)
+              MenuItemButton(
+                leadingIcon: Icon(
+                  widget.filter == value
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                ),
+                onPressed: () => widget.onFilterSelected(value),
+                child: Text(widget.filterLabel(value)),
               ),
-              onPressed: () => onDirectionSelected('ASC'),
-              child: const Text('升序'),
-            ),
-            MenuItemButton(
-              leadingIcon: Icon(
-                direction == 'DESC'
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_unchecked_rounded,
+          ],
+          child: Text('筛选：${widget.filterLabel(widget.filter)}'),
+        ),
+        SubmenuButton(
+          menuChildren: [
+            for (final value in _sceneSorts.take(6))
+              MenuItemButton(
+                leadingIcon: Icon(
+                  widget.sort.field == value.field
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                ),
+                onPressed: () => widget.onSortSelected(value),
+                child: Text(value.label),
               ),
-              onPressed: () => onDirectionSelected('DESC'),
-              child: const Text('降序'),
+            SubmenuButton(
+              menuChildren: [
+                for (final value in _sceneSorts.skip(6))
+                  MenuItemButton(
+                    onPressed: () => widget.onSortSelected(value),
+                    child: Text(value.label),
+                  ),
+              ],
+              child: const Text('更多排序'),
             ),
           ],
-          child: Text('顺序：${direction == 'ASC' ? '升序' : '降序'}'),
+          child: Text('排序：${widget.sort.label}'),
         ),
-    ],
-    builder: (context, controller, child) => SizedBox(
-      width: double.infinity,
-      child: OutlinedButton.icon(
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
-        icon: const Icon(Icons.tune_rounded),
-        label: Text(
-          '${filterLabel(filter)} · ${sort.label}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        style: OutlinedButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          minimumSize: const Size.fromHeight(46),
+        if (widget.sort.field != 'random')
+          SubmenuButton(
+            menuChildren: [
+              MenuItemButton(
+                leadingIcon: Icon(
+                  widget.direction == 'ASC'
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                ),
+                onPressed: () => widget.onDirectionSelected('ASC'),
+                child: const Text('升序'),
+              ),
+              MenuItemButton(
+                leadingIcon: Icon(
+                  widget.direction == 'DESC'
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                ),
+                onPressed: () => widget.onDirectionSelected('DESC'),
+                child: const Text('降序'),
+              ),
+            ],
+            child: Text(
+              '顺序：${widget.direction == 'ASC' ? '升序' : '降序'}',
+            ),
+          ),
+      ],
+      builder: (context, controller, child) => SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+          icon: const Icon(Icons.tune_rounded),
+          label: Text(
+            '${widget.filterLabel(widget.filter)} · ${widget.sort.label}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          style: OutlinedButton.styleFrom(
+            alignment: Alignment.centerLeft,
+            minimumSize: const Size.fromHeight(46),
+          ),
         ),
       ),
     ),
