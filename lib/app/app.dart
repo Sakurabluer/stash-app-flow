@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,7 +31,7 @@ class StashApp extends ConsumerWidget {
       title: 'Stash Flow',
       debugShowCheckedModeBanner: false,
       theme: buildStashTheme(),
-      routerConfig: ref.watch(routerProvider),
+      routerConfig: ref.watch(routerConfigProvider),
     );
   }
 }
@@ -162,6 +165,119 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+final routerConfigProvider = Provider<RouterConfig<RouteMatchList>>((ref) {
+  final router = ref.watch(routerProvider);
+  return _BackSafeRouterConfig(router);
+});
+
+/// 拦截底栏切换后新分支 Navigator 尚未构建时的系统返回。
+///
+/// 点击底栏后，GoRouter 会先更新路由配置，而新分支的 Navigator 要等下一帧
+/// 构建。此时收到系统返回，GoRouter 的 `popRoute` 会因访问尚未挂载的
+/// Navigator 抛出空指针异常，最终被 Flutter 当作未处理而直接退出应用。
+class _BackSafeRouterConfig implements RouterConfig<RouteMatchList> {
+  _BackSafeRouterConfig(GoRouter router)
+    : routerDelegate = _BackSafeRouterDelegate(router.routerDelegate),
+      _router = router;
+
+  final GoRouter _router;
+
+  @override
+  final _BackSafeRouterDelegate routerDelegate;
+
+  @override
+  RouteInformationProvider? get routeInformationProvider =>
+      _router.routeInformationProvider;
+
+  @override
+  RouteInformationParser<RouteMatchList>? get routeInformationParser =>
+      _router.routeInformationParser;
+
+  @override
+  BackButtonDispatcher? get backButtonDispatcher =>
+      _router.backButtonDispatcher;
+}
+
+class _BackSafeRouterDelegate implements RouterDelegate<RouteMatchList> {
+  _BackSafeRouterDelegate(this._delegate);
+
+  final RouterDelegate<RouteMatchList> _delegate;
+  bool _deferredPopScheduled = false;
+
+  @override
+  RouteMatchList? get currentConfiguration => _delegate.currentConfiguration;
+
+  @override
+  void addListener(VoidCallback listener) => _delegate.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) =>
+      _delegate.removeListener(listener);
+
+  @override
+  Future<void> setInitialRoutePath(RouteMatchList configuration) =>
+      _delegate.setInitialRoutePath(configuration);
+
+  @override
+  Future<void> setRestoredRoutePath(RouteMatchList configuration) =>
+      _delegate.setRestoredRoutePath(configuration);
+
+  @override
+  Future<void> setNewRoutePath(RouteMatchList configuration) =>
+      _delegate.setNewRoutePath(configuration);
+
+  @override
+  Widget build(BuildContext context) => _delegate.build(context);
+
+  bool get _hasUnbuiltShellNavigator {
+    final configuration = _delegate.currentConfiguration;
+    if (configuration == null || configuration.isEmpty) return false;
+
+    bool visit(RouteMatchBase match) {
+      if (match is ShellRouteMatch) {
+        if (match.navigatorKey.currentState == null) return true;
+        return match.matches.any(visit);
+      }
+      return false;
+    }
+
+    return configuration.matches.any(visit);
+  }
+
+  @override
+  Future<bool> popRoute() {
+    if (!_hasUnbuiltShellNavigator) return _delegate.popRoute();
+    if (!_deferredPopScheduled) {
+      _deferredPopScheduled = true;
+      _scheduleDeferredPop(3);
+      WidgetsBinding.instance.scheduleFrame();
+    }
+    // 先消费本次返回，避免未处理返回触发系统退出。
+    return SynchronousFuture<bool>(true);
+  }
+
+  void _scheduleDeferredPop(int remainingFrames) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final configuration = _delegate.currentConfiguration;
+      if (configuration == null || configuration.isEmpty) {
+        _deferredPopScheduled = false;
+        return;
+      }
+      if (!_hasUnbuiltShellNavigator) {
+        _deferredPopScheduled = false;
+        unawaited(_delegate.popRoute());
+        return;
+      }
+      if (remainingFrames > 0) {
+        _scheduleDeferredPop(remainingFrames - 1);
+        WidgetsBinding.instance.scheduleFrame();
+      } else {
+        _deferredPopScheduled = false;
+      }
+    });
+  }
+}
 
 class _LoadingScreen extends StatelessWidget {
   const _LoadingScreen();

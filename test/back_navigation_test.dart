@@ -178,6 +178,47 @@ void main() {
     });
   }
 
+  for (final label in const ['媒体库', '收藏', '全部', '设置']) {
+    testWidgets('点击底栏“$label”后未等页面构建立即系统返回，回到首页且不退出', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      final nav = find.byType(NavigationBar);
+      await tester.tap(find.descendant(of: nav, matching: find.text(label)));
+
+      // 不插入任何帧：新分支 Navigator 尚未构建时系统返回到达。
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expectOnHome(tester);
+      expect(systemPopCount, 0);
+      expect(tester.takeException(), isNull);
+      await settleExitPromptTimer(tester);
+    });
+  }
+
+  testWidgets('首页提示后点击底栏未等页面构建立即系统返回，仍回到首页且不退出', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+
+    await pressSystemBack(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('再按一次返回退出'), findsOneWidget);
+    expect(systemPopCount, 0);
+
+    final nav = find.byType(NavigationBar);
+    await tester.tap(find.descendant(of: nav, matching: find.text('媒体库')));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expectOnHome(tester);
+    expect(find.text('再按一次返回退出'), findsNothing);
+    expect(systemPopCount, 0);
+    expect(tester.takeException(), isNull);
+    await settleExitPromptTimer(tester);
+  });
+
   testWidgets('首页第一次返回提示再按一次，2秒内第二次返回退出', (tester) async {
     await pumpApp(tester);
 
