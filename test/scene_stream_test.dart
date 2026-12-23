@@ -56,4 +56,31 @@ void main() {
       });
     }
   });
+
+  test('media URLs are stripped and must belong to the configured server', () {
+    expect(
+      sanitizedMediaUrlString('https://example.test/a.jpg?apikey=secret&x=1'),
+      'https://example.test/a.jpg?x=1',
+    );
+    expect(
+      mediaUrlBelongsToServer('https://example.test/a.jpg', 'https://example.test'),
+      isTrue,
+    );
+    expect(
+      mediaUrlBelongsToServer('https://other.test/a.jpg', 'https://example.test'),
+      isFalse,
+    );
+    expect(
+      mediaUrlBelongsToServer('http://example.test/a.jpg', 'https://example.test'),
+      isFalse,
+    );
+    expect(
+      mediaUrlBelongsToServer('/a.jpg', 'https://example.test:444'),
+      isTrue,
+    );
+    expect(
+      mediaUrlBelongsToServer('https://example.test:444/a.jpg', 'https://example.test'),
+      isFalse,
+    );
+  });
 }

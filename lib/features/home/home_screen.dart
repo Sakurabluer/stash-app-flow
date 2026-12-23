@@ -271,7 +271,7 @@ class _MediaRail extends ConsumerWidget {
           ),
           const SizedBox(height: 7),
           SizedBox(
-            height: 198,
+            height: 198 + (MediaQuery.textScalerOf(context).scale(1) - 1) * 80,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               scrollDirection: Axis.horizontal,

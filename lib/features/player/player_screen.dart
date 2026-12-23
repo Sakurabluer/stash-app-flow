@@ -30,6 +30,7 @@ class PlayerScreen extends ConsumerWidget {
         scene: initialScene!,
         api: api,
         apiKey: session.apiKey,
+        baseUrl: session.baseUrl,
       );
     }
     return ref
@@ -57,7 +58,12 @@ class PlayerScreen extends ConsumerWidget {
                     message: '场景或服务器连接已失效。',
                   ),
                 )
-              : _PlayerView(scene: scene, api: api, apiKey: session.apiKey),
+              : _PlayerView(
+                  scene: scene,
+                  api: api,
+                  apiKey: session.apiKey,
+                  baseUrl: session.baseUrl,
+                ),
         );
   }
 }
@@ -67,11 +73,13 @@ class _PlayerView extends StatefulWidget {
     required this.scene,
     required this.api,
     required this.apiKey,
+    required this.baseUrl,
   });
 
   final Scene scene;
   final StashApiClient api;
   final String apiKey;
+  final String baseUrl;
 
   @override
   State<_PlayerView> createState() => _PlayerViewState();
@@ -101,6 +109,11 @@ class _PlayerViewState extends State<_PlayerView> {
   Timer? _controlsTimer;
   Timer? _zoomIndicatorTimer;
   String? _error;
+  VideoPlayerController? _candidate;
+  int _operation = 0;
+  bool _disposed = false;
+  final Set<VideoPlayerController> _released = <VideoPlayerController>{};
+  Duration _lastValidPosition = Duration.zero;
 
   @override
   void initState() {
@@ -117,8 +130,19 @@ class _PlayerViewState extends State<_PlayerView> {
       label: 'Direct stream',
     );
     _availableStreams = [_selectedStream];
-    _controller = _createController(_selectedStream)
-      ..addListener(_onPlayerChanged);
+    try {
+      _controller = _createController(_selectedStream);
+    } catch (_) {
+      _controller = _createController(
+        SceneStreamEndpoint(
+          url: '${widget.baseUrl}/__invalid_media__',
+          mimeType: null,
+          label: 'invalid',
+        ),
+      );
+      _error = '媒体地址不属于当前服务器，已阻止连接。';
+    }
+    _controller.addListener(_onPlayerChanged);
     _initialize();
     unawaited(_loadStreamOptions());
   }
@@ -126,28 +150,112 @@ class _PlayerViewState extends State<_PlayerView> {
   VideoPlayerController _createController(
     SceneStreamEndpoint stream, {
     Duration? startAt,
-  }) => VideoPlayerController.networkUrl(
-    stream.uriAtStart(startAt ?? Duration.zero),
-    httpHeaders: {'ApiKey': widget.apiKey},
-  );
+  }) {
+    final raw = stream.uriAtStart(startAt ?? Duration.zero).toString();
+    if (!mediaUrlBelongsToServer(raw, widget.baseUrl)) {
+      throw StateError('远程媒体地址不属于当前服务器');
+    }
+    final sanitized = sanitizedMediaUrlString(raw, baseUrl: widget.baseUrl);
+    if (sanitized.isEmpty) {
+      throw StateError('媒体地址无效');
+    }
+    return VideoPlayerController.networkUrl(
+      Uri.parse(sanitized),
+      httpHeaders: {'ApiKey': widget.apiKey},
+    );
+  }
+
+  Future<void> _disposeController(VideoPlayerController controller) async {
+    if (!_released.add(controller)) return;
+    await controller.dispose();
+  }
+
+  Future<void> _discardCandidate(VideoPlayerController controller) async {
+    if (identical(_candidate, controller)) _candidate = null;
+    await _disposeController(controller);
+  }
 
   Future<void> _initialize() async {
+    final operation = ++_operation;
     try {
       await _controller.initialize();
+      if (!mounted || _disposed || operation != _operation) return;
       final resumePosition = Duration(
         seconds: widget.scene.resumeSeconds.round(),
       );
       if (resumePosition > Duration.zero) {
         await _controller.seekTo(resumePosition);
       }
+      if (!mounted || _disposed || operation != _operation) return;
       await _controller.play();
     } catch (_) {
       _error = '视频流打开失败，请检查媒体文件和服务器转码状态。';
     }
-    if (mounted) {
+    if (mounted && !_disposed && operation == _operation) {
       setState(() => _initializing = false);
       if (_error == null) _scheduleControlsHide();
       _switchToAvailableStreamIfNeeded();
+    }
+  }
+
+  Future<void> _retryPlayback() async {
+    if (_switchingStream) return;
+    setState(() {
+      _error = null;
+      _initializing = true;
+    });
+    final previous = _controller;
+    final currentPosition = _timelinePosition();
+    final position = currentPosition > _lastValidPosition
+        ? currentPosition
+        : _lastValidPosition;
+    final stream = _selectedStream;
+    final operation = ++_operation;
+    final next = _createController(
+      stream,
+      startAt: stream.supportsServerStart ? position : Duration.zero,
+    );
+    _candidate = next;
+    try {
+      await next.initialize();
+      if (!mounted || _disposed || operation != _operation) {
+        await _discardCandidate(next);
+        return;
+      }
+      if (!stream.supportsServerStart && position > Duration.zero) {
+        final duration = next.value.duration;
+        if (duration > Duration.zero) {
+          await next.seekTo(position > duration ? duration : position);
+        }
+      }
+      if (!mounted || _disposed || operation != _operation) {
+        await _discardCandidate(next);
+        return;
+      }
+      await next.play();
+      if (!mounted || _disposed || operation != _operation) {
+        await _discardCandidate(next);
+        return;
+      }
+      previous.removeListener(_onPlayerChanged);
+      next.addListener(_onPlayerChanged);
+      setState(() {
+        _controller = next;
+        _streamStartOffset = stream.supportsServerStart
+            ? position
+            : Duration.zero;
+        _initializing = false;
+        _candidate = null;
+      });
+      await _disposeController(previous);
+      _scheduleControlsHide();
+    } catch (_) {
+      await _discardCandidate(next);
+      if (!mounted || _disposed) return;
+      setState(() {
+        _initializing = false;
+        _error = '视频流打开失败，请检查媒体文件和服务器转码状态。';
+      });
     }
   }
 
@@ -230,16 +338,23 @@ class _PlayerViewState extends State<_PlayerView> {
             (!previousValue.isInitialized || _error != null));
     final playbackSpeed = previousValue.playbackSpeed;
     VideoPlayerController? replacement;
+    final operation = ++_operation;
     setState(() => _switchingStream = true);
 
     try {
       if (wasPlaying) await previous.pause();
+      if (!mounted || _disposed || operation != _operation) return;
       final serverStart = stream.supportsServerStart
           ? targetPosition
           : Duration.zero;
       final next = _createController(stream, startAt: serverStart);
       replacement = next;
+      _candidate = next;
       await next.initialize();
+      if (!mounted || _disposed || operation != _operation) {
+        await _discardCandidate(next);
+        return;
+      }
       if (targetPosition > Duration.zero && !stream.supportsServerStart) {
         if (next.value.duration <= Duration.zero) {
           throw StateError(
@@ -254,30 +369,38 @@ class _PlayerViewState extends State<_PlayerView> {
       if (playbackSpeed != 1) {
         await next.setPlaybackSpeed(playbackSpeed);
       }
+      if (!mounted || _disposed || operation != _operation) {
+        await _discardCandidate(next);
+        return;
+      }
       if (shouldPlay) await next.play();
 
-      if (!mounted) {
-        await next.dispose();
+      if (!mounted || _disposed || operation != _operation) {
+        await _discardCandidate(next);
         return;
       }
 
       previous.removeListener(_onPlayerChanged);
+      _candidate = null;
       setState(() {
         _controller = next;
         _selectedStream = stream;
         _streamStartOffset = serverStart;
+        _lastValidPosition = serverStart;
         _sliderPreviewPosition = null;
         _videoTransform = VideoViewportTransform.identity;
         _switchingStream = false;
         _error = null;
       });
       next.addListener(_onPlayerChanged);
-      await previous.dispose();
+      try {
+        await _disposeController(previous);
+      } catch (_) {}
       _scheduleControlsHide();
     } catch (_) {
-      await replacement?.dispose();
-      if (wasPlaying && mounted) await previous.play();
-      if (!mounted) return;
+      if (replacement != null) await _discardCandidate(replacement);
+      if (wasPlaying && mounted && !_disposed) await previous.play();
+      if (!mounted || _disposed) return;
       setState(() => _switchingStream = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('无法切换到 ${_streamLabel(stream)}，已保留当前播放方式。')),
@@ -286,21 +409,39 @@ class _PlayerViewState extends State<_PlayerView> {
   }
 
   void _onPlayerChanged() {
-    if (mounted && !_initializing) setState(() {});
+    if (!mounted || _disposed) return;
+    final value = _controller.value;
+    if (!value.hasError && value.isInitialized) {
+      final position = _timelinePosition(value);
+      if (position > Duration.zero) _lastValidPosition = position;
+    }
+    if (value.hasError && _error == null && !_switchingStream) {
+      _error = '视频播放中断，请检查媒体文件和服务器状态后重试。';
+      _controlsTimer?.cancel();
+    }
+    if (!_initializing) setState(() {});
   }
 
   Duration _timelineDuration([VideoPlayerValue? value]) =>
-      PlayerTimeline.duration(
+      PlayerTimeline.resolvedDuration(
         sceneDurationSeconds: widget.scene.durationSeconds,
         streamDuration: (value ?? _controller.value).duration,
+        streamStart: _streamStartOffset,
       );
 
-  Duration _timelinePosition([VideoPlayerValue? value]) =>
-      PlayerTimeline.position(
-        streamPosition: (value ?? _controller.value).position,
-        streamStart: _streamStartOffset,
-        duration: _timelineDuration(value),
-      );
+  Duration _timelinePosition([VideoPlayerValue? value]) {
+    final resolved = value ?? _controller.value;
+    final total = _timelineDuration(resolved);
+    final known =
+        PlayerTimeline.hasKnownSceneDuration(widget.scene.durationSeconds) ||
+        resolved.duration > Duration.zero;
+    return PlayerTimeline.position(
+      streamPosition: resolved.position,
+      streamStart: _streamStartOffset,
+      duration: total,
+      durationKnown: known,
+    );
+  }
 
   SceneStreamEndpoint? _findServerSeekStream() {
     final resolution =
@@ -515,13 +656,19 @@ class _PlayerViewState extends State<_PlayerView> {
 
   @override
   void dispose() {
+    _disposed = true;
+    _operation++;
     _controlsTimer?.cancel();
     _zoomIndicatorTimer?.cancel();
-    _controller
-      ..removeListener(_onPlayerChanged)
-      ..dispose();
+    final candidate = _candidate;
+    _candidate = null;
+    _controller.removeListener(_onPlayerChanged);
+    _disposeController(_controller);
+    if (candidate != null && !identical(candidate, _controller)) {
+      _disposeController(candidate);
+    }
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    SystemChrome.setPreferredOrientations(const []);
     super.dispose();
   }
 
@@ -598,17 +745,6 @@ class _PlayerViewState extends State<_PlayerView> {
                     SizedBox(height: 12),
                     Text('正在切换播放方式'),
                   ],
-                ),
-              )
-            else if (_error != null)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(28),
-                  child: Text(
-                    _error!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: StashColors.danger),
-                  ),
                 ),
               ),
             Positioned(
@@ -911,6 +1047,30 @@ class _PlayerViewState extends State<_PlayerView> {
                 ),
               ),
             ),
+            if (_error != null && !_initializing && !_switchingStream)
+              Positioned.fill(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: StashColors.danger),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton.icon(
+                          onPressed: _retryPlayback,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('重试播放'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

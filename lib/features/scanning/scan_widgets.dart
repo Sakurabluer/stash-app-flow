@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'scan_provider.dart';
 
@@ -76,6 +77,36 @@ class ScanAction extends ConsumerWidget {
   }
 }
 
+Future<void> _chooseUnknownScope(BuildContext context, WidgetRef ref) async {
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('无法确认原扫描范围'),
+      content: const Text('该任务未保存原始目录。请重新选择扫描范围，或进入“全部”后从目录菜单选择指定目录扫描。'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, 'browse'),
+          child: const Text('选择目录'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, 'all'),
+          child: const Text('扫描全库'),
+        ),
+      ],
+    ),
+  );
+  if (!context.mounted) return;
+  if (choice == 'all') {
+    await showScanDialog(context, ref);
+  } else if (choice == 'browse') {
+    context.go('/all');
+  }
+}
+
 class ScanStatusCard extends ConsumerStatefulWidget {
   const ScanStatusCard({super.key, this.readOnly = false});
   final bool readOnly;
@@ -148,6 +179,11 @@ class _ScanStatusCardState extends ConsumerState<ScanStatusCard> {
                 value: hasProgress ? progress.clamp(0, 1) : null,
               ),
             ],
+            if (state.refreshError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(state.refreshError!),
+              ),
             if (_expanded) ...[
               if (state.path != null)
                 Padding(
@@ -183,22 +219,56 @@ class _ScanStatusCardState extends ConsumerState<ScanStatusCard> {
                           : () => ref.read(scanProvider.notifier).check(),
                       child: const Text('检查状态'),
                     ),
+                  if (state.uncertain && !state.busy)
+                    TextButton(
+                      onPressed: () async {
+                        final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                            title: const Text('解除待确认记录？'),
+                            content: const Text(
+                              '请先在 Stash Server 核对是否已有扫描任务。确认没有运行中的任务后再解除；解除不会自动重新扫描。',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(context, false),
+                                child: const Text('取消'),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(context, true),
+                                child: const Text('已核对并解除'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirmed == true) {
+                          await ref
+                              .read(scanProvider.notifier)
+                              .resolvePending();
+                        }
+                      },
+                      child: const Text('核对后解除'),
+                    ),
                   if (!widget.readOnly &&
                       (job?.status == 'FAILED' || job?.status == 'CANCELLED'))
                     TextButton(
                       onPressed: state.blocked
                           ? null
-                          : () =>
-                                showScanDialog(context, ref, path: state.path),
+                          : () => state.scopeKnown
+                                ? showScanDialog(context, ref, path: state.path)
+                                : _chooseUnknownScope(context, ref),
                       child: const Text('重新扫描'),
                     ),
                   if (!widget.readOnly &&
                       (job?.status == 'FINISHED' ||
                           job?.status == 'UNKNOWN' ||
-                          state.uncertain))
+                          state.uncertain ||
+                          state.refreshError != null))
                     TextButton(
-                      onPressed: () =>
-                          ref.read(scanProvider.notifier).refreshMedia(),
+                      onPressed: state.refreshing
+                          ? null
+                          : () =>
+                                ref.read(scanProvider.notifier).retryRefresh(),
                       child: const Text('刷新列表和目录'),
                     ),
                 ],

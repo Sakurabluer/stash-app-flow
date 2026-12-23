@@ -1,77 +1,29 @@
-本项目由 AI 辅助开发，欢迎反馈问题或自行编译使用。
-
 # Stash Flow
 
-Stash Flow 是面向 Android 的非官方中文 Stash Server 客户端，支持视频播放、图片浏览、目录汇总、标签收藏和媒体扫描，使用 Flutter 构建。
+面向 Android 的非官方中文 Stash Server 客户端，使用 Flutter 构建，开发中使用了 AI 辅助。设备直连你配置的服务器，无中转、不收集遥测数据。
 
-> 本项目与 Stash 项目及其维护者不存在隶属、授权或背书关系。Stash 名称仅用于说明兼容的服务端。
+## 安装与连接
 
-## 下载与安装
+**[下载 v1.2.0 APK](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.0/stash-flow-v1.2.0-arm64-v8a.apk)** · [SHA-256 校验文件](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.0/stash-flow-v1.2.0-SHA256SUMS.txt) · [发布页](https://github.com/Sakurabluer/stash-app-flow/releases/tag/v1.2.0) · [更新记录](CHANGELOG.md)
 
-当前版本：[Stash Flow v1.2.0](https://github.com/Sakurabluer/stash-app-flow/releases/tag/v1.2.0)。
+- 需要 Android 8.0 及以上、`arm64-v8a`。旧正式版和 `1.2.0-test` 可直接覆盖升级，保留连接与收藏。
+- 首次打开时填写自己的 Stash Server 地址和 API Key。支持切换服务器，密钥和本地收藏按服务器隔离。
 
-- [下载 64 位安卓 APK（arm64-v8a）](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.0/stash-flow-v1.2.0-arm64-v8a.apk)
-- [下载 SHA256 校验文件](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.0/stash-flow-v1.2.0-SHA256SUMS.txt)
-- 要求 Android 8.0 或更高版本，本版提供 ARM64 安装包。
-- 使用原发布签名，支持覆盖升级旧正式版及 1.2.0-test，保留本机连接与收藏。
-- 首次使用请连接自己的 Stash Server，并填写 API Key。安装包不附带服务器账号或媒体内容。
+## 使用
 
-## v1.2.0 更新
+- **首页和媒体库**：查看最近添加、随机发现和最近未看完的视频。点右上角搜索标题或文件名；媒体库支持筛选和服务端排序。
+- **全部**：按目录或标签浏览。目录内点“全部视频”或“全部图片”可汇总所有子目录，按文件名或添加时间排序。图片支持缩放和跨页查看。
+- **发现新文件**：刷新只重读已入库内容。要让服务器检查新文件，在“全部”的更多菜单选“扫描媒体库”，或进入目标目录选“扫描此目录”。扫描完成后自动刷新。
+- **播放**：可切换服务器提供的原始流和转码流，支持横竖屏、缩放、前后跳转 10 秒和长按右侧临时 2 倍速。
 
-- 底部导航调整为“首页 / 媒体库 / 收藏 / 全部 / 设置”，搜索保留在首页、媒体库顶部。
-- “全部”支持浏览已入库的视频与图片目录、标签、常用目录和隐藏目录。
-- 目录新增“全部视频 / 全部图片”，一次浏览当前目录及所有子目录的内容，支持分页、排序和来源目录跳转。
-- 补齐纯图片目录与压缩图库浏览，支持缩略图重试、大图缩放、上一张/下一张和跨页查看。
-- 支持手动扫描媒体库或指定目录、任务恢复与状态查看，完成后刷新目录和媒体列表。
-- 整理重复按钮、调整文案，移除尚未生效的设置开关。
+## 当前限制
 
-完整更新及现有限制见 [CHANGELOG.md](CHANGELOG.md)。
+“未观看 / 4K / 长片”只筛选已加载的视频；搜索支持分页加载，收藏最多加载前 50 项详情（按每批 30 项查询）。“最近未看完”仅取自近期添加的视频。目录汇总不自动连播，客户端不提供定时扫描。见[后续计划](FEATURE_PLAN.md)。
 
-## 功能
+## 开发与反馈
 
-- 保存并切换多个 Stash Server
-- 使用 Android 安全存储分别保存 API Key
-- 最近添加、随机焦点推荐和随机推荐
-- 场景分页、搜索、筛选及 Stash 服务端排序
-- 标签浏览，支持视频与图片
-- 按服务器隔离的本地收藏
-- 视频详情、文件路径和可点击标签
-- “全部”页多级目录浏览、图片分页与缩放、子目录视频/图片汇总、常用与隐藏目录、同目录视频
-- 手动扫描媒体库或当前目录、查看任务状态及完成后刷新
-- 播放器支持切换 Stash 服务端提供的原始流、转码格式和分辨率
-- 自动横竖屏播放器、前后 10 秒和临时 2 倍速
+[健壮性评估与已知问题](ROBUSTNESS_REPORT.md) · [Flutter 开发与测试](FLUTTER_DEVELOPMENT_GUIDE.md) · [目录与扫描规则](DIRECTORY_MEDIA_PLAN.md) · [源码恢复](SOURCE_BACKUP_GUIDE.md) · [发布签名](SIGNING.md)
 
-## 环境
+反馈问题时请隐去密钥、服务器地址和私人媒体信息。参见[隐私说明](PRIVACY.md)和[漏洞报告方式](SECURITY.md)。
 
-- Flutter `3.44.8`
-- Dart `3.12.2`
-- Android API 26 或更高版本
-- JDK 17
-
-## 开发
-
-```powershell
-flutter pub get
-flutter analyze
-flutter test
-flutter build apk --debug
-```
-
-详细恢复和构建说明见 [SOURCE_BACKUP_GUIDE.md](SOURCE_BACKUP_GUIDE.md)。
-正式发布签名的本机配置说明见 [SIGNING.md](SIGNING.md)。
-
-## 数据与隐私
-
-应用直接连接用户配置的 Stash Server，不提供中转服务，不收集遥测数据。API Key 保存于 Android 安全存储；服务器列表和收藏保存在应用私有数据中。详见 [PRIVACY.md](PRIVACY.md)。
-
-## 内容责任
-
-本项目不附带、托管或分发任何媒体内容。用户应确保有权访问、管理和播放其服务器中的内容，并遵守所在地法律法规。
-
-## 安全
-
-请勿在公开 Issue 中提交 API Key、服务器地址或个人媒体信息。漏洞报告方式见 [SECURITY.md](SECURITY.md)。
-
-## 许可证
-
-项目源码依据 [MIT License](LICENSE) 发布。第三方依赖仍适用各自许可证，参见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本项目与 Stash 及其维护者无隶属、授权或背书关系，不提供账号，不托管或分发媒体。请仅访问有权使用的内容并遵守当地法律。源码采用 [MIT 许可证](LICENSE)，第三方组件适用[各自的许可证](THIRD_PARTY_NOTICES.md)。

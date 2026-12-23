@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,6 +48,119 @@ final searchScenesProvider = FutureProvider.family<ScenePage, String>((
   return api.findScenes(perPage: 40, query: query);
 });
 
+class SearchState {
+  const SearchState({
+    required this.items,
+    required this.total,
+    required this.page,
+    this.loadingMore = false,
+    this.error,
+  });
+
+  final List<Scene> items;
+  final int total;
+  final int page;
+  final bool loadingMore;
+  final String? error;
+
+  bool get hasMore => items.length < total;
+}
+
+final searchControllerProvider = AsyncNotifierProvider.autoDispose
+    .family<SearchController, SearchState?, String>(SearchController.new);
+
+class SearchController
+    extends AutoDisposeFamilyAsyncNotifier<SearchState?, String> {
+  static const _pageSize = 30;
+  int _generation = 0;
+
+  @override
+  Future<SearchState?> build(String arg) async {
+    final generation = ++_generation;
+    ref.onDispose(() => _generation++);
+    final query = arg.trim();
+    final api = ref.watch(stashApiProvider);
+    if (api == null || query.isEmpty) return null;
+    final result = await api.findScenes(
+      page: 1,
+      perPage: _pageSize,
+      query: query,
+    );
+    if (generation != _generation) return null;
+    return SearchState(items: result.items, total: result.total, page: 1);
+  }
+
+  Future<void> retryLoadMore() async {
+    final current = state.asData?.value;
+    if (current == null || current.error == null) return;
+    state = AsyncData(
+      SearchState(
+        items: current.items,
+        total: current.total,
+        page: current.page,
+      ),
+    );
+    await loadMore();
+  }
+
+  Future<void> loadMore() async {
+    final current = state.asData?.value;
+    if (current == null ||
+        current.loadingMore ||
+        !current.hasMore ||
+        current.error != null) {
+      return;
+    }
+    final api = ref.read(stashApiProvider);
+    final query = arg.trim();
+    if (api == null || query.isEmpty) return;
+    final generation = _generation;
+    final nextPage = current.page + 1;
+    state = AsyncData(
+      SearchState(
+        items: current.items,
+        total: current.total,
+        page: current.page,
+        loadingMore: true,
+      ),
+    );
+    try {
+      final result = await api.findScenes(
+        page: nextPage,
+        perPage: _pageSize,
+        query: query,
+      );
+      if (generation != _generation) return;
+      final seen = current.items.map((s) => s.id).toSet();
+      state = AsyncData(
+        SearchState(
+          items: [
+            ...current.items,
+            ...result.items.where((s) => seen.add(s.id)),
+          ],
+          total: result.total,
+          page: nextPage,
+        ),
+      );
+    } catch (error) {
+      if (generation != _generation) return;
+      state = AsyncData(
+        SearchState(
+          items: current.items,
+          total: current.total,
+          page: current.page,
+          error: error.toString(),
+        ),
+      );
+    }
+  }
+
+  Future<void> retry() async {
+    ref.invalidateSelf();
+    await future;
+  }
+}
+
 final tagsProvider = FutureProvider<List<MediaTag>>((ref) async {
   final api = ref.watch(stashApiProvider);
   if (api == null) return const [];
@@ -60,6 +175,7 @@ class LibraryState {
     required this.isLoadingMore,
     required this.sort,
     required this.direction,
+    this.loadMoreError,
   });
 
   final List<Scene> items;
@@ -68,6 +184,7 @@ class LibraryState {
   final bool isLoadingMore;
   final String sort;
   final String direction;
+  final String? loadMoreError;
 
   bool get hasMore => items.length < total;
 
@@ -78,6 +195,8 @@ class LibraryState {
     bool? isLoadingMore,
     String? sort,
     String? direction,
+    String? loadMoreError,
+    bool clearLoadMoreError = false,
   }) => LibraryState(
     items: items ?? this.items,
     total: total ?? this.total,
@@ -85,6 +204,9 @@ class LibraryState {
     isLoadingMore: isLoadingMore ?? this.isLoadingMore,
     sort: sort ?? this.sort,
     direction: direction ?? this.direction,
+    loadMoreError: clearLoadMoreError
+        ? null
+        : loadMoreError ?? this.loadMoreError,
   );
 }
 
@@ -97,9 +219,18 @@ class LibraryController extends AsyncNotifier<LibraryState> {
   static const _defaultSort = 'created_at';
   static const _defaultDirection = 'DESC';
 
+  int _generation = 0;
+  String? _serverId;
+  bool _busy = false;
+  AsyncValue<LibraryState>? _activeState;
+
   @override
   Future<LibraryState> build() async {
     final api = ref.watch(stashApiProvider);
+    _serverId = ref.watch(activeServerSessionProvider)?.id;
+    final generation = ++_generation;
+    _busy = false;
+    ref.onDispose(() => _generation++);
     if (api == null) {
       return const LibraryState(
         items: [],
@@ -110,40 +241,100 @@ class LibraryController extends AsyncNotifier<LibraryState> {
         direction: _defaultDirection,
       );
     }
-    final page = await api.findScenes(
-      perPage: _pageSize,
-      sort: _defaultSort,
-      direction: _defaultDirection,
-    );
-    return LibraryState(
-      items: page.items,
-      total: page.total,
-      page: 1,
-      isLoadingMore: false,
-      sort: _defaultSort,
-      direction: _defaultDirection,
-    );
+    try {
+      final page = await api.findScenes(
+        perPage: _pageSize,
+        sort: _defaultSort,
+        direction: _defaultDirection,
+      );
+      if (generation != _generation) {
+        final desired = _activeState;
+        if (desired != null) {
+          Future<void>.microtask(() {
+            if (generation != _generation && _activeState == desired) {
+              state = desired;
+            }
+          });
+          if (desired.hasValue) return desired.requireValue;
+          if (desired.hasError) {
+            Error.throwWithStackTrace(
+              desired.error!,
+              desired.stackTrace ?? StackTrace.current,
+            );
+          }
+        }
+        return state.asData?.value ??
+            const LibraryState(
+              items: [],
+              total: 0,
+              page: 1,
+              isLoadingMore: false,
+              sort: _defaultSort,
+              direction: _defaultDirection,
+            );
+      }
+      final initial = LibraryState(
+        items: page.items,
+        total: page.total,
+        page: 1,
+        isLoadingMore: false,
+        sort: _defaultSort,
+        direction: _defaultDirection,
+      );
+      _activeState = AsyncData(initial);
+      return initial;
+    } catch (error, stackTrace) {
+      if (generation != _generation) {
+        final current = state.asData?.value;
+        if (current != null) return current;
+        return const LibraryState(
+          items: [],
+          total: 0,
+          page: 1,
+          isLoadingMore: false,
+          sort: _defaultSort,
+          direction: _defaultDirection,
+        );
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
   }
 
   Future<void> changeSort(String sort, String direction) async {
     final api = ref.read(stashApiProvider);
     if (api == null) return;
+    final generation = ++_generation;
+    final serverId = _serverId;
+    _busy = true;
+    _activeState = const AsyncLoading();
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    try {
       final page = await api.findScenes(
         perPage: _pageSize,
         sort: sort,
         direction: direction,
       );
-      return LibraryState(
-        items: page.items,
-        total: page.total,
-        page: 1,
-        isLoadingMore: false,
-        sort: sort,
-        direction: direction,
+      if (generation != _generation || serverId != _serverId) return;
+      final next = AsyncData(
+        LibraryState(
+          items: page.items,
+          total: page.total,
+          page: 1,
+          isLoadingMore: false,
+          sort: sort,
+          direction: direction,
+        ),
       );
-    });
+      _activeState = next;
+      state = next;
+    } catch (error, stackTrace) {
+      if (generation != _generation || serverId != _serverId) return;
+      final next = AsyncError<LibraryState>(error, stackTrace);
+      _activeState = next;
+      state = next;
+    } finally {
+      if (generation == _generation) _busy = false;
+    }
   }
 
   Future<void> refresh() async {
@@ -154,34 +345,60 @@ class LibraryController extends AsyncNotifier<LibraryState> {
     );
   }
 
+  Future<void> retryLoadMore() async {
+    final current = state.asData?.value;
+    if (current == null || current.loadMoreError == null) return;
+    state = AsyncData(current.copyWith(clearLoadMoreError: true));
+    await loadMore();
+  }
+
   Future<void> loadMore() async {
     final current = state.asData?.value;
     final api = ref.read(stashApiProvider);
     if (current == null ||
         api == null ||
         !current.hasMore ||
-        current.isLoadingMore) {
+        current.isLoadingMore ||
+        _busy) {
       return;
     }
-    state = AsyncData(current.copyWith(isLoadingMore: true));
+    final generation = _generation;
+    final serverId = _serverId;
+    final nextPage = current.page + 1;
+    final sort = current.sort;
+    final direction = current.direction;
+    state = AsyncData(
+      current.copyWith(isLoadingMore: true, clearLoadMoreError: true),
+    );
     try {
-      final nextPage = current.page + 1;
       final result = await api.findScenes(
         page: nextPage,
         perPage: _pageSize,
-        sort: current.sort,
-        direction: current.direction,
+        sort: sort,
+        direction: direction,
       );
+      if (generation != _generation || serverId != _serverId) return;
+      final latest = state.asData?.value;
+      if (latest == null) return;
+      final seen = latest.items.map((scene) => scene.id).toSet();
       state = AsyncData(
-        current.copyWith(
-          items: [...current.items, ...result.items],
+        latest.copyWith(
+          items: [
+            ...latest.items,
+            ...result.items.where((scene) => seen.add(scene.id)),
+          ],
           total: result.total,
           page: nextPage,
           isLoadingMore: false,
+          clearLoadMoreError: true,
         ),
       );
-    } catch (error, stackTrace) {
-      state = AsyncError(error, stackTrace);
+    } catch (error) {
+      if (generation != _generation || serverId != _serverId) return;
+      final latest = state.asData?.value ?? current;
+      state = AsyncData(
+        latest.copyWith(isLoadingMore: false, loadMoreError: error.toString()),
+      );
     }
   }
 }
@@ -191,35 +408,188 @@ final favoritesProvider =
       FavoritesController.new,
     );
 
+final favoritesErrorProvider = StateProvider<String?>((ref) => null);
+
 class FavoritesController extends AsyncNotifier<Set<String>> {
+  final Map<String, Set<String>> _savedByServer = <String, Set<String>>{};
+  final Map<String, Future<void>> _queues = <String, Future<void>>{};
+  final Map<String, Completer<void>> _readyByServer =
+      <String, Completer<void>>{};
+  final Map<String, bool> _loadFailedByServer = <String, bool>{};
+  final Map<String, String> _lastErrorByServer = <String, String>{};
+  bool _saveFailed = false;
+  String? _lastError;
+  String? _activeServerId;
+
+  bool get saveFailed => _saveFailed;
+  String? get lastError => _lastError;
+
   @override
   Future<Set<String>> build() async {
     final serverId = ref.watch(activeServerSessionProvider)?.id;
-    if (serverId == null) return <String>{};
-    final preferences = await SharedPreferences.getInstance();
-    return preferences.getStringList(_key(serverId))?.toSet() ?? <String>{};
+    _activeServerId = serverId;
+    _saveFailed = false;
+    _lastError = null;
+    if (serverId == null) {
+      return <String>{};
+    }
+    final ready = Completer<void>();
+    _readyByServer[serverId] = ready;
+    _loadFailedByServer.remove(serverId);
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final stored = Set<String>.unmodifiable(
+        preferences.getStringList(_key(serverId))?.toSet() ?? const <String>{},
+      );
+      _savedByServer[serverId] = stored;
+      if (!ready.isCompleted) ready.complete();
+      if (serverId != _activeServerId) return stored;
+      return stored;
+    } catch (error) {
+      _loadFailedByServer[serverId] = true;
+      _lastErrorByServer[serverId] = error.toString();
+      if (!ready.isCompleted) ready.complete();
+      rethrow;
+    }
   }
 
   Future<void> toggle(String id) async {
-    final next = {...?state.asData?.value};
-    next.contains(id) ? next.remove(id) : next.add(id);
-    state = AsyncData(next);
     final serverId = ref.read(activeServerSessionProvider)?.id;
     if (serverId == null) return;
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.setStringList(
-      _key(serverId),
-      next.toList(growable: false),
-    );
+    void report(String error) {
+      _lastErrorByServer[serverId] = error;
+      if (serverId == _activeServerId) {
+        _lastError = error;
+        _saveFailed = true;
+        try {
+          ref.read(favoritesErrorProvider.notifier).state = error;
+        } catch (_) {}
+      }
+    }
+
+    final previous = _queues[serverId] ?? Future<void>.value();
+    final completer = Completer<void>();
+    final queueEntry = completer.future;
+    _queues[serverId] = queueEntry;
+    try {
+      await previous;
+      final ready = _readyByServer[serverId];
+      if (ready != null && !ready.isCompleted) await ready.future;
+      // Apply to the originating server's key even if the UI has since
+      // switched servers; state is only published when it is still active.
+      await _toggleQueued(serverId, id, report);
+    } catch (error) {
+      report('收藏保存失败：$error');
+    } finally {
+      completer.complete();
+      if (identical(_queues[serverId], queueEntry)) {
+        _queues.remove(serverId);
+      }
+    }
+  }
+
+  Future<void> _toggleQueued(
+    String serverId,
+    String id,
+    void Function(String error) reportError,
+  ) async {
+    if (_loadFailedByServer[serverId] == true) {
+      reportError(_lastErrorByServer[serverId] ?? '收藏读取失败');
+      return;
+    }
+    final saved = _savedByServer[serverId];
+    if (saved == null) {
+      reportError('收藏仍在加载中，请稍后再试');
+      return;
+    }
+    final next = {...saved};
+    if (next.contains(id)) {
+      next.remove(id);
+    } else {
+      next.add(id);
+    }
+    final immutable = Set<String>.unmodifiable(next);
+    final previousSaved = saved;
+    if (serverId == _activeServerId) state = AsyncData(immutable);
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final ok = await preferences.setStringList(
+        _key(serverId),
+        immutable.toList(growable: false),
+      );
+      if (!ok) {
+        await _restoreSnapshot(preferences, serverId, previousSaved);
+        if (serverId == _activeServerId) state = AsyncData(previousSaved);
+        reportError('收藏保存失败，请重试');
+        return;
+      }
+      _savedByServer[serverId] = immutable;
+      _lastErrorByServer.remove(serverId);
+      if (serverId == _activeServerId) {
+        _saveFailed = false;
+        _lastError = null;
+      }
+    } catch (error) {
+      try {
+        final preferences = await SharedPreferences.getInstance();
+        await _restoreSnapshot(preferences, serverId, previousSaved);
+      } catch (_) {}
+      if (serverId == _activeServerId) state = AsyncData(previousSaved);
+      reportError(error.toString());
+    }
+  }
+
+  Future<void> _restoreSnapshot(
+    SharedPreferences preferences,
+    String serverId,
+    Set<String> snapshot,
+  ) async {
+    if (snapshot.isEmpty) {
+      await preferences.remove(_key(serverId));
+    } else {
+      await preferences.setStringList(
+        _key(serverId),
+        snapshot.toList(growable: false),
+      );
+    }
   }
 
   static String _key(String serverId) => 'favorite_scene_ids_$serverId';
 }
 
+final favoriteScenesPartialErrorProvider = StateProvider<String?>((ref) => null);
+
 final favoriteScenesProvider = FutureProvider<List<Scene>>((ref) async {
   final ids = await ref.watch(favoritesProvider.future);
   final api = ref.watch(stashApiProvider);
   if (api == null || ids.isEmpty) return const [];
-  final values = await Future.wait(ids.take(50).map(api.findScene));
-  return values.whereType<Scene>().toList(growable: false);
+  final limited = ids.take(50).toList(growable: false);
+  final scenes = <Scene>[];
+  var partialError = false;
+  for (var i = 0; i < limited.length; i += 30) {
+    final end = (i + 30) < limited.length ? i + 30 : limited.length;
+    try {
+      scenes.addAll(await api.scenesByIds(limited.sublist(i, end)));
+    } catch (error) {
+      if (i == 0) {
+        try {
+          ref.read(favoriteScenesPartialErrorProvider.notifier).state = null;
+        } catch (_) {}
+        rethrow;
+      }
+      partialError = true;
+      try {
+        ref.read(favoriteScenesPartialErrorProvider.notifier).state =
+            '部分收藏详情加载失败：$error';
+      } catch (_) {}
+      // Keep already loaded batches; the rest can be retried by refreshing.
+      break;
+    }
+  }
+  if (!partialError) {
+    try {
+      ref.read(favoriteScenesPartialErrorProvider.notifier).state = null;
+    } catch (_) {}
+  }
+  return scenes;
 });

@@ -4,8 +4,9 @@ Stash Flow does not operate a backend service and does not collect analytics,
 telemetry, advertising identifiers, contacts, location, or media files.
 
 The app connects directly from the user's device to Stash Server addresses
-configured by the user. Server URLs and local favorites are stored in the
-app's private preferences. API keys are stored with Android secure storage and
+configured by the user. Server URLs, local favorites, directory preferences and pending scan task
+metadata (including the selected directory path) are stored in the app's
+private preferences. API keys are stored with Android secure storage and
 are sent only to the configured Stash Server when required for API or media
 requests.
 

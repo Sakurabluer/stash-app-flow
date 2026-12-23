@@ -196,7 +196,11 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
 
   void _onScroll() {
     if (_scrollController.position.extentAfter >= 650) return;
-    _kind == _MediaKind.scenes ? _loadScenes() : _loadImages();
+    if (_kind == _MediaKind.scenes) {
+      if (_sceneError == null) _loadScenes();
+    } else {
+      if (_imageError == null) _loadImages();
+    }
   }
 
   Future<void> _loadInitial() async {
@@ -210,8 +214,11 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
       ? _loadScenes(reset: true)
       : _loadImages(reset: true);
 
-  Future<void> _loadScenes({bool reset = false}) async {
-    if (_loadingScenes || (!reset && _scenes.length >= _sceneTotal)) return;
+  Future<void> _loadScenes({bool reset = false, bool force = false}) async {
+    if (_loadingScenes ||
+        (!reset && !force && _scenes.length >= _sceneTotal)) {
+      return;
+    }
     final api = ref.read(stashApiProvider);
     if (api == null) return;
     final requestQuery = _searchQuery;
@@ -248,8 +255,11 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
     }
   }
 
-  Future<void> _loadImages({bool reset = false}) async {
-    if (_loadingImages || (!reset && _images.length >= _imageTotal)) return;
+  Future<void> _loadImages({bool reset = false, bool force = false}) async {
+    if (_loadingImages ||
+        (!reset && !force && _images.length >= _imageTotal)) {
+      return;
+    }
     final api = ref.read(stashApiProvider);
     if (api == null) return;
     final requestQuery = _searchQuery;
@@ -403,7 +413,13 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
                                       crossAxisCount: columns,
                                       crossAxisSpacing: 11,
                                       mainAxisSpacing: 19,
-                                      mainAxisExtent: 198,
+                                      mainAxisExtent: sceneCardExtent(
+                                        BoxConstraints(
+                                          maxWidth: constraints.crossAxisExtent,
+                                        ),
+                                        context,
+                                        horizontalPadding: 0,
+                                      ),
                                     ),
                                 itemCount: isScenes
                                     ? _scenes.length
@@ -418,6 +434,23 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
                             },
                           ),
                         ),
+                        if (error != null && !isEmpty)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                children: [
+                                  Text('加载更多失败：$error'),
+                                  TextButton(
+                                    onPressed: () => isScenes
+                                        ? _loadScenes(force: true)
+                                        : _loadImages(force: true),
+                                    child: const Text('重试加载下一页'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         if (loading)
                           const SliverToBoxAdapter(
                             child: Padding(

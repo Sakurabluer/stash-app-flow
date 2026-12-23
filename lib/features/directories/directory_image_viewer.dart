@@ -27,6 +27,8 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
   String? _currentId;
   String? _serverId;
   int _position = 0;
+  bool _restoring = false;
+  bool _restoreFailed = false;
 
   @override
   void initState() {
@@ -91,10 +93,69 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
         body: const Center(child: Text('此范围已没有图片，请返回刷新。')),
       );
     }
+    var targetIndex = data.items.indexWhere((item) => item.id == _currentId);
+    if (data.error != null) _restoreFailed = true;
+    if (targetIndex < 0 &&
+        data.hasMore &&
+        !_restoring &&
+        !_restoreFailed) {
+      _restoring = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        final serverId = _serverId;
+        final notifier = ref.read(
+          directoryImagesProvider(widget.query).notifier,
+        );
+        for (var attempts = 0; attempts < 5; attempts++) {
+          if (!mounted ||
+              ref.read(activeServerSessionProvider)?.id != serverId) {
+            break;
+          }
+          final current = ref
+              .read(directoryImagesProvider(widget.query))
+              .asData
+              ?.value;
+          if (current == null ||
+              !current.hasMore ||
+              current.error != null) {
+            break;
+          }
+          final before = current.items.length;
+          await notifier.loadMore();
+          if (!mounted) return;
+          final after = ref
+              .read(directoryImagesProvider(widget.query))
+              .asData
+              ?.value;
+          if (after == null ||
+              after.error != null ||
+              after.items.length == before) {
+            break;
+          }
+          if (after.items.any((item) => item.id == _currentId)) break;
+        }
+        if (mounted) setState(() => _restoring = false);
+      });
+    }
+    if (targetIndex >= 0 && targetIndex != _position) {
+      _position = targetIndex;
+      if (_pages != null && _pages!.hasClients) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _pages != null &&
+              _pages!.hasClients &&
+              _position == targetIndex) {
+            _pages!.jumpToPage(targetIndex);
+          }
+        });
+      }
+    }
     if (_pages == null) {
-      final initial = data.items.indexWhere((item) => item.id == _currentId);
-      _position = initial < 0 ? 0 : initial;
+      _position = targetIndex < 0 ? 0 : targetIndex;
       _pages = PageController(initialPage: _position);
+    } else if (targetIndex < 0 &&
+        _position >= data.items.length) {
+      _position = data.items.isEmpty ? 0 : data.items.length - 1;
     }
     final current = data.items[_position.clamp(0, data.items.length - 1)];
     final hidden = ref.watch(directoryProvider.select((s) => s.hidden));

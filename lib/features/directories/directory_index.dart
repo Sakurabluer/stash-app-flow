@@ -278,6 +278,17 @@ class DirectoryIndex {
 
   MediaDirectory? directory(String path) => nodes[pathKey(path)];
 
+  /// Whether [path] is an archive folder or lives inside an archive's virtual subtree.
+  bool isArchivePath(String path) {
+    var current = pathKey(path);
+    final visited = <String>{};
+    while (current.isNotEmpty && visited.add(current)) {
+      if (nodes[current]?.archive == true) return true;
+      current = pathKey(parentPath(current));
+    }
+    return false;
+  }
+
   int sceneCount(
     String path, {
     bool recursive = false,
@@ -310,6 +321,7 @@ class DirectoryIndex {
     final node = directory(path);
     if (node == null) return [];
     final names = <String, String>{};
+    final timestamps = <String, int>{};
     final ids = (recursive ? node.allIds : node.directIds)
         .where(
           (id) =>
@@ -324,10 +336,19 @@ class DirectoryIndex {
       for (final id in ids) {
         names[id] = videos[id]!.filenameIn(path, recursive, hidden: hidden);
       }
+    } else {
+      // Parse each timestamp once; timezone offsets are compared as UTC instants.
+      // Missing or invalid timestamps sort as the Unix epoch.
+      for (final id in ids) {
+        timestamps[id] = DateTime.tryParse(videos[id]!.createdAt.trim())
+                ?.toUtc()
+                .millisecondsSinceEpoch ??
+            0;
+      }
     }
     ids.sort((a, b) {
       final c = byDate
-          ? videos[a]!.createdAt.compareTo(videos[b]!.createdAt)
+          ? timestamps[a]!.compareTo(timestamps[b]!)
           : naturalCompare(names[a]!, names[b]!);
       final result = c == 0 ? naturalCompare(a, b) : c;
       return descending ? -result : result;

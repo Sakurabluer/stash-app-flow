@@ -81,7 +81,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const Expanded(child: _GroupLabel('服务器')),
               IconButton(
                 tooltip: '添加服务器',
-                onPressed: () => context.push('/servers/add'),
+                onPressed: _busyServerId == null
+                    ? () => context.push('/servers/add')
+                    : null,
                 icon: const Icon(Icons.add_circle_outline_rounded),
               ),
             ],
@@ -98,6 +100,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     server: connection.servers[index],
                     isActive: connection.servers[index].id == session.id,
                     isBusy: _busyServerId == connection.servers[index].id,
+                    disabled: _busyServerId != null,
                     onSwitch: () => _switchServer(connection.servers[index]),
                     onDelete: () => _confirmDelete(connection.servers[index]),
                   ),
@@ -152,6 +155,7 @@ class _ServerTile extends StatelessWidget {
     required this.server,
     required this.isActive,
     required this.isBusy,
+    this.disabled = false,
     required this.onSwitch,
     required this.onDelete,
   });
@@ -159,6 +163,7 @@ class _ServerTile extends StatelessWidget {
   final SavedServer server;
   final bool isActive;
   final bool isBusy;
+  final bool disabled;
   final VoidCallback onSwitch;
   final VoidCallback onDelete;
 
@@ -204,10 +209,10 @@ class _ServerTile extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     ),
-    onTap: isActive || isBusy ? null : onSwitch,
+    onTap: isActive || isBusy || disabled ? null : onSwitch,
     trailing: IconButton(
       tooltip: '删除服务器',
-      onPressed: isBusy ? null : onDelete,
+      onPressed: isBusy || disabled ? null : onDelete,
       icon: const Icon(Icons.delete_outline_rounded),
     ),
   );

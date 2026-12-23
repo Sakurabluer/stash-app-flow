@@ -66,7 +66,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(() {
-      if (_scrollController.position.extentAfter < 700) {
+      if (_scrollController.position.extentAfter >= 700) return;
+      final data = ref.read(libraryProvider).asData?.value;
+      if (data != null && data.loadMoreError == null) {
         ref.read(libraryProvider.notifier).loadMore();
       }
     });
@@ -199,24 +201,41 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     sliver: SliverLayoutBuilder(
                       builder: (context, constraints) {
                         final width = constraints.crossAxisExtent;
-                        final columns = width >= 900
-                            ? 4
-                            : width >= 600
-                            ? 3
-                            : 2;
+                        final columns = sceneGridColumns(width);
                         return SliverGrid.builder(
                           gridDelegate:
                               SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: columns,
                                 crossAxisSpacing: 11,
                                 mainAxisSpacing: 19,
-                                mainAxisExtent: 198,
+                                mainAxisExtent: sceneCardExtent(
+                                  BoxConstraints(maxWidth: width),
+                                  context,
+                                  horizontalPadding: 0,
+                                ),
                               ),
                           itemCount: scenes.length,
                           itemBuilder: (_, index) =>
                               SceneCard(scene: scenes[index], index: index),
                         );
                       },
+                    ),
+                  ),
+                if (data.loadMoreError != null)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          Text('加载更多失败：${data.loadMoreError}'),
+                          TextButton(
+                            onPressed: () => ref
+                                .read(libraryProvider.notifier)
+                                .retryLoadMore(),
+                            child: const Text('重试加载下一页'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 if (data.isLoadingMore)

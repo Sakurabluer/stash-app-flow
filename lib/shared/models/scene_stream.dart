@@ -53,3 +53,27 @@ Uri sanitizeMediaUri(Uri uri) {
       ? uri.replace(query: '')
       : uri.replace(queryParameters: queryParameters);
 }
+
+/// Strips API keys from a media URL before it is used in requests or cache keys.
+String sanitizedMediaUrlString(String url, {String? baseUrl}) {
+  final parsed = Uri.tryParse(url.trim());
+  if (parsed == null) return '';
+  final base = baseUrl == null ? null : Uri.tryParse(baseUrl);
+  final resolved = parsed.hasScheme || base == null ? parsed : base.resolveUri(parsed);
+  if (!resolved.hasScheme) return '';
+  return sanitizeMediaUri(resolved).toString();
+}
+
+/// Whether [url] targets the same origin as the configured server [baseUrl].
+bool mediaUrlBelongsToServer(String url, String baseUrl) {
+  final server = Uri.tryParse(baseUrl.trim());
+  final parsed = Uri.tryParse(url.trim());
+  if (server == null || parsed == null || server.host.isEmpty) return false;
+  final resolved = parsed.hasScheme ? parsed : server.resolveUri(parsed);
+  if (!resolved.hasScheme || resolved.host.isEmpty) return false;
+  int effectivePort(Uri uri) =>
+      uri.hasPort ? uri.port : (uri.scheme.toLowerCase() == 'https' ? 443 : 80);
+  return resolved.scheme.toLowerCase() == server.scheme.toLowerCase() &&
+      resolved.host.toLowerCase() == server.host.toLowerCase() &&
+      effectivePort(resolved) == effectivePort(server);
+}

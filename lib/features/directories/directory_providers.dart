@@ -62,6 +62,9 @@ class DirectoryController extends Notifier<DirectoryState> {
   StashApiClient? _api;
   String? _serverId;
   bool _refreshAgain = false;
+  Future<void>? _inFlight;
+  Future<void>? _afterScanInFlight;
+  Future<void>? _restoreFuture;
 
   @override
   DirectoryState build() {
@@ -69,10 +72,12 @@ class DirectoryController extends Notifier<DirectoryState> {
     _serverId = ref.watch(activeServerSessionProvider)?.id;
     final generation = ++_generation;
     _refreshAgain = false;
+    _inFlight = null;
+    _afterScanInFlight = null;
     ref.onDispose(() => _generation++);
     final id = _serverId;
     if (id != null && _api != null) {
-      Future.microtask(() => _restore(id, generation));
+      _restoreFuture = Future.microtask(() => _restore(id, generation));
     }
     return DirectoryState(loading: id != null);
   }
@@ -95,23 +100,59 @@ class DirectoryController extends Notifier<DirectoryState> {
       pinned: preferences.getStringList('directory_pinned_$id')?.toSet() ?? {},
       hidden: preferences.getStringList('directory_hidden_$id')?.toSet() ?? {},
     );
-    await _fetch(generation);
+    await _runFetch();
   }
 
-  Future<void> refresh() async {
-    if (_api == null) return;
-    if (state.loading) {
-      _refreshAgain = true;
-      return;
-    }
-    state = state.copyWith(loading: true, loaded: 0, total: 0);
-    await _fetch(_generation);
+  Future<void> refresh() {
+    if (_api == null) return Future<void>.value();
+    final pending = _inFlight;
+    if (pending != null) return pending;
+    return _runFetch();
+  }
+
+  /// Refreshes lists/directories after a scan and waits for the actual result.
+  /// If a fetch was already in flight before the scan completed, one additional
+  /// round is started and awaited; failures keep the previous snapshot.
+  Future<void> refreshAfterScan() {
+    if (_api == null) return Future<void>.value();
+    final existing = _afterScanInFlight;
+    if (existing != null) return existing;
+    final generation = _generation;
+    late final Future<void> future;
+    future = _refreshAfterScan(generation).whenComplete(() {
+      if (identical(_afterScanInFlight, future)) _afterScanInFlight = null;
+    });
+    _afterScanInFlight = future;
+    return future;
+  }
+
+  Future<void> _refreshAfterScan(int generation) async {
+    final restoring = _restoreFuture;
+    if (restoring != null) await restoring;
+    final pending = _inFlight;
+    if (pending != null) await pending;
+    if (generation != _generation || _api == null) return;
+    await _runFetch();
+  }
+
+  Future<void> _runFetch() {
+    final generation = _generation;
+    final future = _fetch(generation).whenComplete(() {
+      if (generation == _generation) {
+        _inFlight = null;
+      }
+    });
+    _inFlight = future;
+    return future;
   }
 
   Future<void> _fetch(int generation) async {
     final api = _api;
     final serverId = _serverId;
     if (api == null || serverId == null) return;
+    if (!state.loading) {
+      state = state.copyWith(loading: true, loaded: 0, total: 0, error: null);
+    }
     try {
       final config = await api.scanConfiguration();
       final videos = <String, DirectoryVideo>{};
@@ -154,7 +195,7 @@ class DirectoryController extends Notifier<DirectoryState> {
       };
       final index = await compute(_buildIndex, payload);
       if (generation != _generation) return;
-      state = state.copyWith(index: index, loading: false);
+      state = state.copyWith(index: index, loading: false, error: null);
       try {
         final preferences = await SharedPreferences.getInstance();
         await preferences.setString(

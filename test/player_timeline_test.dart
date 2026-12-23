@@ -33,4 +33,50 @@ void main() {
       const Duration(seconds: 100),
     );
   });
+
+  test('keeps known full stream duration without adding the start offset twice', () {
+    final total = PlayerTimeline.resolvedDuration(
+      sceneDurationSeconds: 0,
+      streamDuration: const Duration(seconds: 120),
+      streamStart: const Duration(seconds: 80),
+    );
+    expect(total, const Duration(seconds: 120));
+    expect(
+      PlayerTimeline.position(
+        streamPosition: const Duration(seconds: 10),
+        streamStart: const Duration(seconds: 80),
+        duration: total,
+      ),
+      const Duration(seconds: 90),
+    );
+  });
+
+  test('recognises a remaining-only stream duration', () {
+    final total = PlayerTimeline.resolvedDuration(
+      sceneDurationSeconds: 0,
+      streamDuration: const Duration(seconds: 40),
+      streamStart: const Duration(seconds: 80),
+    );
+    expect(total, const Duration(seconds: 120));
+    expect(
+      PlayerTimeline.position(
+        streamPosition: const Duration(seconds: 5),
+        streamStart: const Duration(seconds: 80),
+        duration: total,
+      ),
+      const Duration(seconds: 85),
+    );
+  });
+
+  test('does not truncate position when the stream duration is unknown', () {
+    expect(
+      PlayerTimeline.position(
+        streamPosition: const Duration(seconds: 90),
+        streamStart: const Duration(seconds: 30),
+        duration: Duration.zero,
+        durationKnown: false,
+      ),
+      const Duration(seconds: 120),
+    );
+  });
 }

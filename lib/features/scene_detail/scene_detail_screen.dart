@@ -119,8 +119,17 @@ class _SceneDetail extends ConsumerWidget {
                 Center(
                   child: IconButton.filledTonal(
                     tooltip: isFavorite ? '取消收藏' : '收藏',
-                    onPressed: () =>
-                        ref.read(favoritesProvider.notifier).toggle(scene.id),
+                    onPressed: () async {
+                      final notifier = ref.read(favoritesProvider.notifier);
+                      await notifier.toggle(scene.id);
+                      if (notifier.saveFailed &&
+                          context.mounted &&
+                          notifier.lastError != null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('收藏保存失败，已恢复：${notifier.lastError}')),
+                        );
+                      }
+                    },
                     icon: Icon(
                       isFavorite
                           ? Icons.favorite_rounded

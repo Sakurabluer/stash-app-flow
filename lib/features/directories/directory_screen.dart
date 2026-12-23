@@ -101,9 +101,9 @@ class DirectoryScreen extends ConsumerWidget {
     final canScan =
         current == null ||
         (validScanPath(current) &&
-            state.index?.directory(current)?.archive != true &&
-            (state.index?.scanRoots.any((root) => pathWithin(current, root)) ??
-                false));
+            state.index != null &&
+            !state.index!.isArchivePath(current) &&
+            state.index!.scanRoots.any((root) => pathWithin(current, root)));
     final hidden = current != null && state.hidden.contains(pathKey(current));
     return Scaffold(
       appBar: AppBar(
@@ -198,6 +198,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
   DirectoryIndex? _index;
   String _hiddenKey = '';
   List<String> _ids = [];
+  List<String> _loadedIds = [];
   List<Scene> _scenes = [];
   bool _loading = false;
   bool _retryPrevious = false;
@@ -248,6 +249,16 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
 
   void _resetVideos(DirectoryState state, {bool focus = false}) {
     _request++;
+    if (_images) {
+      _ids = [];
+      _start = 0;
+      _end = 0;
+      _loadedIds = [];
+      _scenes = [];
+      _loading = false;
+      _error = null;
+      return;
+    }
     _ids = widget.path == null || state.index == null
         ? []
         : state.index!.sceneIds(
@@ -257,15 +268,39 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
             descending: _descending,
             hidden: state.hidden,
           );
-    final position = focus && widget.sceneId != null
-        ? _ids.indexOf(widget.sceneId!)
-        : -1;
-    _start = position < 0 ? 0 : position;
+    final targetId = widget.sceneId;
+    final position = targetId == null ? -1 : _ids.indexOf(targetId);
+    if (!focus &&
+        _scenes.isNotEmpty &&
+        position >= _start &&
+        position < _end &&
+        _windowMatches()) {
+      // Keep the already loaded window only when the refreshed snapshot has
+      // the same IDs around the located video.
+      _end = (_start + _scenes.length).clamp(0, _ids.length);
+      _loading = false;
+      _error = null;
+      return;
+    }
+    _start = position >= 0 ? position : 0;
     _end = _start;
+    _loadedIds = [];
     _scenes = [];
     _loading = false;
     _error = null;
     if (!_images) Future.microtask(_loadVideos);
+  }
+
+  bool _windowMatches() {
+    if (_loadedIds.length != _scenes.map((s) => s.id).length) return false;
+    for (var i = 0; i < _loadedIds.length; i++) {
+      if (_loadedIds[i] != _scenes[i].id) return false;
+    }
+    if (_start + _loadedIds.length > _ids.length) return false;
+    for (var i = 0; i < _loadedIds.length; i++) {
+      if (_ids[_start + i] != _loadedIds[i]) return false;
+    }
+    return true;
   }
 
   Future<void> _loadVideos({bool previous = false}) async {
@@ -291,9 +326,11 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
         if (previous) {
           _start = begin;
           _scenes = [...items, ..._scenes];
+          _loadedIds = [..._ids.sublist(begin, end), ..._loadedIds];
         } else {
           _end = end;
           _scenes = [..._scenes, ...items];
+          _loadedIds = [..._loadedIds, ..._ids.sublist(begin, end)];
         }
         _loading = false;
       });

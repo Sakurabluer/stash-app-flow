@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -126,9 +127,33 @@ class ServerSessionController extends AsyncNotifier<ServerConnectionState> {
     }
   }
 
-  Future<void> connect(String baseUrl, String apiKey, {String? name}) async {
-    final current =
-        state.asData?.value ?? const ServerConnectionState(servers: []);
+  Future<void> _operationQueue = Future<void>.value();
+
+  Future<T> _serialize<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    final previous = _operationQueue;
+    _operationQueue = completer.future.then<void>((_) {}, onError: (_) {});
+    previous.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<ServerConnectionState> _latestState() async {
+    final current = state.asData?.value;
+    if (current != null) return current;
+    return await future;
+  }
+
+  Future<void> connect(String baseUrl, String apiKey, {String? name}) =>
+      _serialize(() => _connect(baseUrl, apiKey, name: name));
+
+  Future<void> _connect(String baseUrl, String apiKey, {String? name}) async {
+    final current = await _latestState();
     final normalized = normalizeServerUrl(baseUrl);
     final trimmedKey = apiKey.trim();
     final existing = current.servers
@@ -152,10 +177,13 @@ class ServerSessionController extends AsyncNotifier<ServerConnectionState> {
     );
   }
 
-  Future<void> switchServer(String serverId) async {
-    final current = state.asData?.value;
-    final server = _findById(current?.servers ?? const [], serverId);
-    if (current == null || server == null) return;
+  Future<void> switchServer(String serverId) =>
+      _serialize(() => _switch(serverId));
+
+  Future<void> _switch(String serverId) async {
+    final current = await _latestState();
+    final server = _findById(current.servers, serverId);
+    if (server == null) return;
     if (current.activeSession?.id == serverId) return;
 
     final apiKey = await _storage.read(key: _apiKeyStorageKey(serverId));
@@ -176,9 +204,11 @@ class ServerSessionController extends AsyncNotifier<ServerConnectionState> {
     );
   }
 
-  Future<void> deleteServer(String serverId) async {
-    final current = state.asData?.value;
-    if (current == null) return;
+  Future<void> deleteServer(String serverId) =>
+      _serialize(() => _delete(serverId));
+
+  Future<void> _delete(String serverId) async {
+    final current = await _latestState();
     final servers = current.servers
         .where((server) => server.id != serverId)
         .toList(growable: false);
@@ -199,7 +229,7 @@ class ServerSessionController extends AsyncNotifier<ServerConnectionState> {
     await preferences.remove(_activeServerIdKey);
     state = AsyncData(ServerConnectionState(servers: servers));
     if (servers.isNotEmpty) {
-      await switchServer(servers.first.id);
+      await _switch(servers.first.id);
     }
   }
 

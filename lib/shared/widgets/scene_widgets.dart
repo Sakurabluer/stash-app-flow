@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme.dart';
 import '../../core/server/server_session.dart';
 import '../models/scene.dart';
+import '../models/scene_stream.dart';
 import '../providers.dart';
 
 class SceneImage extends ConsumerWidget {
@@ -38,8 +39,16 @@ class SceneImage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(activeServerSessionProvider);
     if (scene.screenshotUrl.isEmpty || session == null) return _fallback();
+    final url = sanitizedMediaUrlString(
+      scene.screenshotUrl,
+      baseUrl: session.baseUrl,
+    );
+    if (url.isEmpty || !mediaUrlBelongsToServer(url, session.baseUrl)) {
+      return _fallback();
+    }
     return CachedNetworkImage(
-      imageUrl: scene.screenshotUrl,
+      imageUrl: url,
+      cacheKey: '${session.id}:$url',
       httpHeaders: {'ApiKey': session.apiKey},
       fit: fit,
       placeholder: (_, _) => const ColoredBox(
@@ -98,9 +107,17 @@ class SceneCard extends ConsumerWidget {
                       right: 2,
                       child: IconButton(
                         tooltip: favorite ? '取消收藏' : '收藏',
-                        onPressed: () => ref
-                            .read(favoritesProvider.notifier)
-                            .toggle(scene.id),
+                        onPressed: () async {
+                          final notifier = ref.read(favoritesProvider.notifier);
+                          await notifier.toggle(scene.id);
+                          if (notifier.saveFailed &&
+                              context.mounted &&
+                              notifier.lastError != null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('收藏保存失败，已恢复：${notifier.lastError}')),
+                            );
+                          }
+                        },
                         icon: Icon(
                           favorite
                               ? Icons.favorite_rounded
@@ -148,28 +165,58 @@ class SceneCard extends ConsumerWidget {
   }
 }
 
+/// Computes a card height that fits cover, title, metadata and the favorite
+/// button under the current width, column count and text scale.
+double sceneCardExtent(
+  BoxConstraints constraints,
+  BuildContext context, {
+  double horizontalPadding = 28,
+}) {
+  final width = constraints.maxWidth - horizontalPadding;
+  final columns = sceneGridColumns(constraints.maxWidth);
+  const spacing = 11.0;
+  final cardWidth = (width - spacing * (columns - 1)) / columns;
+  final cover = cardWidth / (16 / 10);
+  final scaler = MediaQuery.textScalerOf(context);
+  final titleHeight = scaler.scale(13) * 1.25;
+  final metaHeight = scaler.scale(10) * 1.25;
+  return cover + 8 + titleHeight + 3 + metaHeight + 6;
+}
+
+int sceneGridColumns(double width) => width >= 900
+    ? 4
+    : width >= 600
+    ? 3
+    : 2;
+
 class SceneGrid extends StatelessWidget {
-  const SceneGrid({super.key, required this.scenes, this.padding});
+  const SceneGrid({
+    super.key,
+    required this.scenes,
+    this.padding,
+    this.shrinkWrap = false,
+    this.physics,
+  });
 
   final List<Scene> scenes;
   final EdgeInsetsGeometry? padding;
+  final bool shrinkWrap;
+  final ScrollPhysics? physics;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 900
-            ? 4
-            : constraints.maxWidth >= 600
-            ? 3
-            : 2;
+        final columns = sceneGridColumns(constraints.maxWidth);
         return GridView.builder(
           padding: padding ?? const EdgeInsets.fromLTRB(14, 8, 14, 28),
+          shrinkWrap: shrinkWrap,
+          physics: physics,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: 11,
             mainAxisSpacing: 19,
-            mainAxisExtent: 198,
+            mainAxisExtent: sceneCardExtent(constraints, context),
           ),
           itemCount: scenes.length,
           itemBuilder: (_, index) =>

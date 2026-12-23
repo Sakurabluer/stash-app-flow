@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
 import '../../core/server/server_session.dart';
+import '../models/scene_stream.dart';
 import '../models/tag_media.dart';
 
 class AuthenticatedImage extends ConsumerStatefulWidget {
@@ -29,10 +30,21 @@ class _AuthenticatedImageState extends ConsumerState<AuthenticatedImage> {
         child: Center(child: Icon(Icons.image_not_supported_outlined)),
       );
     }
+    final imageUrl = sanitizedMediaUrlString(
+      widget.url,
+      baseUrl: session.baseUrl,
+    );
+    if (imageUrl.isEmpty ||
+        !mediaUrlBelongsToServer(imageUrl, session.baseUrl)) {
+      return const ColoredBox(
+        color: StashColors.surfaceHigh,
+        child: Center(child: Icon(Icons.image_not_supported_outlined)),
+      );
+    }
     return CachedNetworkImage(
-      key: ValueKey('${session.id}:${widget.url}:$_attempt'),
-      imageUrl: widget.url,
-      cacheKey: '${session.id}:${widget.url}',
+      key: ValueKey('${session.id}:$imageUrl:$_attempt'),
+      imageUrl: imageUrl,
+      cacheKey: '${session.id}:$imageUrl',
       httpHeaders: {'ApiKey': session.apiKey},
       fit: widget.fit,
       width: double.infinity,
@@ -46,8 +58,8 @@ class _AuthenticatedImageState extends ConsumerState<AuthenticatedImage> {
           child: TextButton.icon(
             onPressed: () async {
               await CachedNetworkImage.evictFromCache(
-                widget.url,
-                cacheKey: '${session.id}:${widget.url}',
+                imageUrl,
+                cacheKey: '${session.id}:$imageUrl',
               );
               if (mounted) setState(() => _attempt++);
             },

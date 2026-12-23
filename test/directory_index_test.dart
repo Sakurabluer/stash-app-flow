@@ -166,4 +166,37 @@ void main() {
       expect(scene.durationSeconds, 42);
     },
   );
+
+  test('date ordering compares timezone offsets as instants and archives cover virtual subtrees', () {
+    final tree = DirectoryIndex(
+      videos: {
+        'early': DirectoryVideo(
+          id: 'early',
+          createdAt: '2026-11-01T10:00:00+08:00',
+          paths: ['/media/early.mp4'],
+        ),
+        'late': DirectoryVideo(
+          id: 'late',
+          createdAt: '2026-11-01T03:00:00Z',
+          paths: ['/media/late.mp4'],
+        ),
+        'missing': DirectoryVideo(
+          id: 'missing',
+          createdAt: 'not-a-date',
+          paths: ['/media/missing.mp4'],
+        ),
+      },
+      scanRoots: ['/media'],
+      updatedAt: DateTime.utc(2026),
+      folders: const [
+        ServerFolder(id: '1', path: '/media'),
+        ServerFolder(id: '2', path: '/media/book.zip', archive: true),
+        ServerFolder(id: '3', path: '/media/book.zip/inner'),
+      ],
+    );
+    expect(tree.sceneIds('/media', byDate: true), ['missing', 'early', 'late']);
+    expect(tree.isArchivePath('/media/book.zip/inner'), isTrue);
+    expect(tree.isArchivePath('/media/book.zip'), isTrue);
+    expect(tree.isArchivePath('/media'), isFalse);
+  });
 }
