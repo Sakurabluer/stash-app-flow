@@ -1140,7 +1140,10 @@ class SameDirectoryEntry extends ConsumerWidget {
           );
         }
         if (selected != null && context.mounted) {
-          context.push(directoryLocation(selected, sceneId: scene.id));
+          // Scene detail lives on the root navigator while directories belong
+          // to the All shell branch. Pushing across branches duplicates the
+          // StatefulShellRoute match and its page key.
+          context.go(directoryLocation(selected, sceneId: scene.id));
         }
       },
     );
