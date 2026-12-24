@@ -219,6 +219,60 @@ void main() {
     await settleExitPromptTimer(tester);
   });
 
+  testWidgets('启动与切换底栏后保持由 Flutter 接管系统返回，不会直接退出', (tester) async {
+    final frameworkHandlesBack = <bool>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'SystemNavigator.pop') {
+            systemPopCount += 1;
+          }
+          if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
+            frameworkHandlesBack.add(call.arguments as bool);
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            'flutter/lifecycle',
+            const StringCodec().encodeMessage(
+              AppLifecycleState.resumed.toString(),
+            ),
+            (_) {},
+          ),
+    );
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          'flutter/lifecycle',
+          const StringCodec().encodeMessage(
+            AppLifecycleState.resumed.toString(),
+          ),
+          (_) {},
+        );
+
+    await pumpApp(tester);
+    await tester.pumpAndSettle();
+    expect(frameworkHandlesBack, isNotEmpty);
+    expect(frameworkHandlesBack.last, isTrue);
+
+    final nav = find.byType(NavigationBar);
+    for (final label in const ['媒体库', '收藏', '全部', '设置']) {
+      await tester.tap(find.descendant(of: nav, matching: find.text(label)));
+      await tester.pumpAndSettle();
+      // 切换分支后框架仍须接管返回；若为 false，Android 会取消注册返回回调，
+      // 系统手势会直接退出应用。
+      expect(frameworkHandlesBack.last, isTrue, reason: '切换到“$label”后');
+
+      await pressSystemBack(tester);
+      await tester.pumpAndSettle();
+      expectOnHome(tester);
+      expect(frameworkHandlesBack.last, isTrue, reason: '从“$label”返回首页后');
+      expect(systemPopCount, 0);
+      await settleExitPromptTimer(tester);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('首页第一次返回提示再按一次，2秒内第二次返回退出', (tester) async {
     await pumpApp(tester);
 

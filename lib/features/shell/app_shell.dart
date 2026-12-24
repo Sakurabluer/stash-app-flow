@@ -104,7 +104,14 @@ class _AppShellState extends State<AppShell> {
       child: Scaffold(
         body: Stack(
           children: [
-            navigationShell,
+            // 底栏分支是嵌套 Navigator，它发出的“当前无法返回”通知会冒泡到
+            // WidgetsApp，覆盖外层 PopScope 的“由框架处理返回”状态，使 Android
+            // 取消注册返回回调并直接退出。这里的 PopScope 始终拦截返回，因此
+            // 吞掉分支通知，保持框架接管系统返回手势。
+            NotificationListener<NavigationNotification>(
+              onNotification: (_) => true,
+              child: navigationShell,
+            ),
             if (_confirmingExit)
               Positioned(
                 left: 0,
