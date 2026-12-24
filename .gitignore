@@ -53,3 +53,13 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local development notes and collaboration rules
+/CLAUDE.md
+/.claude/
+/DIRECTORY_MEDIA_PLAN.md
+/FEATURE_PLAN.md
+/FLUTTER_DEVELOPMENT_GUIDE.md
+/ROBUSTNESS_REPORT.md
+/SIGNING.md
+/SOURCE_BACKUP_GUIDE.md
