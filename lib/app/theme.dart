@@ -1,4 +1,42 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
+
+/// 仅让根导航器上的页面接入 Android 预测性返回手势。
+///
+/// 底栏分支使用嵌套 Navigator；若分支内页面也注册预测性返回监听，
+/// 在根导航栈推入详情、播放器或图片查看器时，返回手势会同时弹出根页面
+/// 和分支页面，直接跳过当前目录（或图片查看器下层目录）。嵌套导航器内的
+/// 返回改由 GoRouter 的 popRoute 统一处理，保证只退一层。
+class _RootPredictivePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _RootPredictivePageTransitionsBuilder();
+
+  static const _predictive = PredictiveBackPageTransitionsBuilder();
+  static const _fallback = FadeForwardsPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => _predictive.transitionDuration;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final navigatorContext = route.navigator?.context;
+    final nested =
+        navigatorContext != null && ModalRoute.of(navigatorContext) != null;
+    final builder = nested ? _fallback : _predictive;
+    return builder.buildTransitions(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
+}
 
 abstract final class StashColors {
   static const background = Color(0xFF101214);
@@ -92,6 +130,15 @@ ThemeData buildStashTheme() {
     progressIndicatorTheme: const ProgressIndicatorThemeData(
       color: StashColors.accent,
       linearTrackColor: StashColors.outline,
+    ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: _RootPredictivePageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+        TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+      },
     ),
   );
 }
