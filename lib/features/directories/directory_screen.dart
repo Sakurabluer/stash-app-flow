@@ -17,13 +17,21 @@ import 'directory_images.dart';
 import 'directory_index.dart';
 import 'directory_providers.dart';
 
-String directoryLocation(String path, {String? sceneId}) => Uri(
-  path: '/all/directory',
+String directoryLocation(
+  String path, {
+  String? sceneId,
+  bool standalone = false,
+}) => Uri(
+  path: standalone ? '/browse/directory' : '/all/directory',
   queryParameters: {'path': path, 'scene': ?sceneId},
 ).toString();
 
-String directoryContentsLocation(String path, {bool images = false}) => Uri(
-  path: '/all/contents',
+String directoryContentsLocation(
+  String path, {
+  bool images = false,
+  bool standalone = false,
+}) => Uri(
+  path: standalone ? '/browse/contents' : '/all/contents',
   queryParameters: {'path': path, 'type': images ? 'images' : 'videos'},
 ).toString();
 
@@ -87,11 +95,13 @@ class DirectoryScreen extends ConsumerWidget {
     this.sceneId,
     this.recursive = false,
     this.images = false,
+    this.standalone = false,
   });
   final String? path;
   final String? sceneId;
   final bool recursive;
   final bool images;
+  final bool standalone;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -168,6 +178,7 @@ class DirectoryScreen extends ConsumerWidget {
         sceneId: sceneId,
         recursive: recursive,
         initialImages: images,
+        standalone: standalone,
       ),
     );
   }
@@ -180,11 +191,13 @@ class DirectoryBrowser extends ConsumerStatefulWidget {
     this.sceneId,
     this.recursive = false,
     this.initialImages = false,
+    this.standalone = false,
   });
   final String? path;
   final String? sceneId;
   final bool recursive;
   final bool initialImages;
+  final bool standalone;
   @override
   ConsumerState<DirectoryBrowser> createState() => _DirectoryBrowserState();
 }
@@ -215,6 +228,16 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
   );
   DirectoryScope get _scope =>
       (path: widget.path!, recursive: widget.recursive);
+
+  String _directoryLocation(String path, {String? sceneId}) =>
+      directoryLocation(path, sceneId: sceneId, standalone: widget.standalone);
+
+  String _contentsLocation(String path, {bool images = false}) =>
+      directoryContentsLocation(
+        path,
+        images: images,
+        standalone: widget.standalone,
+      );
 
   @override
   void initState() {
@@ -391,7 +414,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
             TextButton(
               onPressed: pathKey(p) == pathKey(path) && !widget.recursive
                   ? null
-                  : () => context.push(directoryLocation(p)),
+                  : () => context.push(_directoryLocation(p)),
               child: Text(pathName(p)),
             ),
           ],
@@ -432,7 +455,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () =>
-                          context.push(directoryContentsLocation(widget.path!)),
+                          context.push(_contentsLocation(widget.path!)),
                       child: Text('全部视频 $allVideos', maxLines: 1),
                     ),
                   ),
@@ -440,7 +463,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () => context.push(
-                        directoryContentsLocation(widget.path!, images: true),
+                        _contentsLocation(widget.path!, images: true),
                       ),
                       child: Text(
                         '全部图片 ${allCount.asData?.value ?? '…'}',
@@ -547,7 +570,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
     return SizedBox(
       height: 32,
       child: TextButton.icon(
-        onPressed: () => context.push(directoryLocation(parent)),
+        onPressed: () => context.push(_directoryLocation(parent)),
         icon: const Icon(Icons.folder_open, size: 14),
         label: Text(
           relative.isEmpty ? '当前目录' : relative,
@@ -762,6 +785,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                                   builder: (_) => DirectoryImageViewer(
                                     query: query,
                                     initialId: image.id,
+                                    standalone: widget.standalone,
                                   ),
                                 ),
                               ),
@@ -934,7 +958,12 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
           if (widget.path == null && index != null) ...[
             if (pinned.isNotEmpty) ...[
               const SliverToBoxAdapter(child: ListTile(title: Text('常用目录'))),
-              _folderSliver(pinned, state, fullPath: true),
+              _folderSliver(
+                pinned,
+                state,
+                fullPath: true,
+                standalone: widget.standalone,
+              ),
             ],
             const SliverToBoxAdapter(
               child: ListTile(
@@ -942,7 +971,12 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                 subtitle: Text('数量包含子目录，图片按需加载'),
               ),
             ),
-            _folderSliver(roots, state, fullPath: true),
+            _folderSliver(
+              roots,
+              state,
+              fullPath: true,
+              standalone: widget.standalone,
+            ),
             if (roots.isEmpty)
               const SliverToBoxAdapter(
                 child: Padding(
@@ -954,7 +988,11 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
           if (widget.path != null && node != null) ...[
             if (!widget.recursive && children.isNotEmpty) ...[
               const SliverToBoxAdapter(child: ListTile(title: Text('子目录'))),
-              _folderSliver(children, state),
+              _folderSliver(
+                children,
+                state,
+                standalone: widget.standalone,
+              ),
             ],
             if (_images) ..._imageSlivers(state) else ..._videoSlivers(state),
           ],
@@ -975,6 +1013,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
     List<MediaDirectory> folders,
     DirectoryState state, {
     bool fullPath = false,
+    bool standalone = false,
   }) => SliverList.builder(
     itemCount: folders.length,
     itemBuilder: (_, i) {
@@ -988,6 +1027,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
         folder: folders[i],
         fullPath: fullPath,
         batch: jsonEncode(paths),
+        standalone: standalone,
       );
     },
   );
@@ -1008,10 +1048,12 @@ class _FolderRow extends ConsumerWidget {
     required this.folder,
     required this.batch,
     this.fullPath = false,
+    this.standalone = false,
   });
   final MediaDirectory folder;
   final String batch;
   final bool fullPath;
+  final bool standalone;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(directoryProvider);
@@ -1037,7 +1079,9 @@ class _FolderRow extends ConsumerWidget {
       subtitle: Text(
         '视频 $videos · 图片 ${images ?? (counts.hasError ? '读取失败' : '…')}（含子目录）',
       ),
-      onTap: () => context.push(directoryLocation(folder.path)),
+      onTap: () => context.push(
+        directoryLocation(folder.path, standalone: standalone),
+      ),
       trailing: PopupMenuButton<String>(
         tooltip: '目录操作',
         onSelected: (value) {
@@ -1140,10 +1184,13 @@ class SameDirectoryEntry extends ConsumerWidget {
           );
         }
         if (selected != null && context.mounted) {
-          // Scene detail lives on the root navigator while directories belong
-          // to the All shell branch. Pushing across branches duplicates the
+          // Push a root-level directory page so the scene detail stays in the
+          // back stack. Switching to the All branch with go drops the detail,
+          // while pushing the branch route from the root stack duplicates the
           // StatefulShellRoute match and its page key.
-          context.go(directoryLocation(selected, sceneId: scene.id));
+          context.push(
+            directoryLocation(selected, sceneId: scene.id, standalone: true),
+          );
         }
       },
     );

@@ -58,6 +58,23 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(path: '/search', builder: (_, _) => const SearchScreen()),
+      GoRoute(
+        path: '/browse/directory',
+        builder: (_, state) => DirectoryScreen(
+          path: state.uri.queryParameters['path'],
+          sceneId: state.uri.queryParameters['scene'],
+          standalone: true,
+        ),
+      ),
+      GoRoute(
+        path: '/browse/contents',
+        builder: (_, state) => DirectoryScreen(
+          path: state.uri.queryParameters['path'],
+          recursive: true,
+          images: state.uri.queryParameters['type'] == 'images',
+          standalone: true,
+        ),
+      ),
       GoRoute(path: '/loading', builder: (_, _) => const _LoadingScreen()),
       GoRoute(path: '/connect', builder: (_, _) => const ConnectScreen()),
       GoRoute(

@@ -14,9 +14,11 @@ class DirectoryImageViewer extends ConsumerStatefulWidget {
     super.key,
     required this.query,
     required this.initialId,
+    this.standalone = false,
   });
   final DirectoryImageQuery query;
   final String initialId;
+  final bool standalone;
   @override
   ConsumerState<DirectoryImageViewer> createState() =>
       _DirectoryImageViewerState();
@@ -234,7 +236,12 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
                   onPressed: () {
                     final router = GoRouter.of(context);
                     Navigator.pop(context);
-                    router.push(directoryLocation(parentPath(source)));
+                    router.push(
+                      directoryLocation(
+                        parentPath(source),
+                        standalone: widget.standalone,
+                      ),
+                    );
                   },
                   icon: const Icon(Icons.folder_open, size: 18),
                   label: Text(

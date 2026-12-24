@@ -44,7 +44,10 @@ class _Directory extends DirectoryController {
       },
       scanRoots: ['/pictures'],
       updatedAt: DateTime.utc(2026),
-      folders: const [ServerFolder(id: '10', path: '/pictures')],
+      folders: const [
+        ServerFolder(id: '10', path: '/pictures'),
+        ServerFolder(id: '11', path: '/pictures/sub'),
+      ],
     ),
   );
 }
@@ -95,54 +98,91 @@ Scene _scene() => Scene.fromJson({
   'paths': <String, dynamic>{},
 });
 
+Future<void> _pumpApp(WidgetTester tester) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        serverSessionProvider.overrideWith(_Server.new),
+        scanProvider.overrideWith(_Scan.new),
+        directoryProvider.overrideWith(_Directory.new),
+        directoryImagesProvider.overrideWith(_Images.new),
+        directoryImageCountProvider.overrideWith((ref, arg) async => 0),
+        folderImageCountsProvider.overrideWith(
+          (ref, arg) async => {'/pictures': 0, '/pictures/sub': 0},
+        ),
+        recentScenesProvider.overrideWith(
+          (ref) async => ScenePage(items: [_scene()], total: 1),
+        ),
+        recommendedScenesProvider.overrideWith(
+          (ref) async => const ScenePage(items: [], total: 0),
+        ),
+        featuredSceneProvider.overrideWith((ref) async => null),
+        libraryProvider.overrideWith(_Library.new),
+        stashApiProvider.overrideWithValue(_Api()),
+      ],
+      child: const StashApp(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openSameDirectory(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('查看详情'));
+  await tester.pumpAndSettle();
+  expect(find.text('同目录视频'), findsOneWidget);
+  await tester.tap(find.text('同目录视频'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets(
-    'same-directory entry opens the All branch at the current video',
+    'same-directory entry pushes a directory above the scene detail',
     (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            serverSessionProvider.overrideWith(_Server.new),
-            scanProvider.overrideWith(_Scan.new),
-            directoryProvider.overrideWith(_Directory.new),
-            directoryImagesProvider.overrideWith(_Images.new),
-            directoryImageCountProvider.overrideWith((ref, arg) async => 0),
-            folderImageCountsProvider.overrideWith(
-              (ref, arg) async => {'/pictures': 0},
-            ),
-            recentScenesProvider.overrideWith(
-              (ref) async => ScenePage(items: [_scene()], total: 1),
-            ),
-            recommendedScenesProvider.overrideWith(
-              (ref) async => const ScenePage(items: [], total: 0),
-            ),
-            featuredSceneProvider.overrideWith((ref) async => null),
-            libraryProvider.overrideWith(_Library.new),
-            stashApiProvider.overrideWithValue(_Api()),
-          ],
-          child: const StashApp(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('查看详情'));
-      await tester.pumpAndSettle();
-      expect(find.text('同目录视频'), findsOneWidget);
-      await tester.tap(find.text('同目录视频'));
-      await tester.pumpAndSettle();
+      await _pumpApp(tester);
+      await _openSameDirectory(tester);
 
       expect(tester.takeException(), isNull);
       expect(find.text('当前视频'), findsOneWidget);
       expect(find.text('1 部视频（本层）'), findsOneWidget);
-      final nav = find.byType(NavigationBar);
-      expect(tester.widget<NavigationBar>(nav).selectedIndex, 3);
+      expect(find.byType(NavigationBar), findsNothing);
       final context = tester.element(find.byType(Scaffold).first);
       expect(
-        GoRouter.of(context).routerDelegate.currentConfiguration.uri,
-        Uri.parse('/all/directory?path=%2Fpictures&scene=1'),
+        GoRouter.of(context).routerDelegate.state.uri,
+        Uri.parse('/browse/directory?path=%2Fpictures&scene=1'),
       );
-      await tester.pageBack();
+
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('按目录浏览视频和图片'), findsOneWidget);
+
+      expect(find.text('同目录视频'), findsOneWidget);
+      expect(find.text('按目录浏览视频和图片'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'nested navigation inside the pushed directory returns step by step to the detail',
+    (tester) async {
+      await _pumpApp(tester);
+      await _openSameDirectory(tester);
+
+      await tester.tap(find.text('sub'));
+      await tester.pumpAndSettle();
+      expect(find.text('当前视频'), findsNothing);
+      final context = tester.element(find.byType(Scaffold).first);
+      expect(
+        GoRouter.of(context).routerDelegate.state.uri,
+        Uri.parse('/browse/directory?path=%2Fpictures%2Fsub'),
+      );
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('当前视频'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('同目录视频'), findsOneWidget);
+      expect(find.text('按目录浏览视频和图片'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
