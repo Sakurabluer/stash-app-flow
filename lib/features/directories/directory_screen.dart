@@ -733,7 +733,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                 Text('图片加载失败：$error'),
                 TextButton(
                   onPressed: () =>
-                      ref.invalidate(directoryImagesProvider(query)),
+                      ref.read(directoryImagesProvider(query).notifier).retry(),
                   child: const Text('重试'),
                 ),
               ],
@@ -862,6 +862,11 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
         _kindInitialized = true;
       }
       _resetVideos(state, focus: focus);
+    }
+    // Hold the sorted index while this page owns the image list so changing
+    // direction does not dispose and refetch the autoDispose index.
+    if (widget.path != null && _images && !_byDate) {
+      ref.watch(directoryImageOrderProvider(_scope));
     }
     final node = widget.path == null ? null : index?.directory(widget.path!);
     final children =

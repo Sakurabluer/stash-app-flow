@@ -59,6 +59,40 @@ Map<String, dynamic> imageScopeFilter(
   return {'files_filter': filter};
 }
 
+final directoryImageOrderProvider = FutureProvider.autoDispose
+    .family<List<String>, DirectoryScope>((ref, scope) async {
+      final api = ref.watch(stashApiProvider);
+      final index = ref.watch(directoryProvider.select((s) => s.index));
+      final hidden = ref.watch(directoryProvider.select((s) => s.hidden));
+      if (api == null || index == null) return const [];
+      var cancelled = false;
+      ref.onDispose(() => cancelled = true);
+      final filter = imageScopeFilter(
+        DirectoryState(index: index, hidden: hidden),
+        scope,
+      );
+      final rows = <String, DirectoryVideo>{};
+      for (var page = 1; ; page++) {
+        final result = await api.imageIndexPage(page, filter);
+        if (cancelled) return const [];
+        for (final image in result.items) {
+          rows[image.id] = image;
+        }
+        if (rows.length >= result.total) break;
+        if (result.items.isEmpty) {
+          throw const StashApiException('图片数据发生变化，请刷新重试');
+        }
+      }
+      final ids = await compute(_sortImageIndex, {
+        'rows': rows.values.map((row) => row.toJson()).toList(),
+        'path': scope.path,
+        'recursive': scope.recursive,
+        'hidden': hidden.toList(),
+      });
+      if (cancelled) return const [];
+      return ids;
+    });
+
 final directoryImageCountProvider = FutureProvider.autoDispose
     .family<int, DirectoryScope>((ref, scope) async {
       final api = ref.watch(stashApiProvider);
@@ -134,9 +168,8 @@ List<String> _sortImageIndex(Map<String, dynamic> payload) {
     filenames[row.id] = paths.isEmpty ? row.id : pathName(paths.first);
   }
   rows.sort((a, b) {
-    var result = naturalCompare(filenames[a.id]!, filenames[b.id]!);
-    if (result == 0) result = naturalCompare(a.id, b.id);
-    return payload['descending'] == true ? -result : result;
+    final result = naturalCompare(filenames[a.id]!, filenames[b.id]!);
+    return result != 0 ? result : naturalCompare(a.id, b.id);
   });
   return rows.map((row) => row.id).toList();
 }
@@ -188,34 +221,37 @@ class DirectoryImagesController
         offset: page.items.length,
       );
     }
-    // Natural ordering needs the whole selected scope, but only paths/IDs are read.
-    final rows = <String, DirectoryVideo>{};
-    for (var page = 1; ; page++) {
-      final result = await api.imageIndexPage(page, filter);
-      if (generation != _generation) {
-        return const DirectoryImagesState(items: [], total: 0, offset: 0);
-      }
-      for (final image in result.items) {
-        rows[image.id] = image;
-      }
-      if (rows.length >= result.total) break;
-      if (result.items.isEmpty) throw const StashApiException('图片数据发生变化，请刷新重试');
+    // Natural ordering reuses the whole-scope sorted index; details are paged here.
+    final ordered = await ref.watch(
+      directoryImageOrderProvider((
+        path: arg.path,
+        recursive: arg.recursive,
+      )).future,
+    );
+    if (generation != _generation) {
+      return const DirectoryImagesState(items: [], total: 0, offset: 0);
     }
-    final ids = await compute(_sortImageIndex, {
-      'rows': rows.values.map((row) => row.toJson()).toList(),
-      'path': arg.path,
-      'recursive': arg.recursive,
-      'descending': arg.descending,
-      'hidden': hidden.toList(),
-    });
+    final ids = arg.descending ? ordered.reversed.toList() : ordered;
     final batch = ids.take(30).toList();
     final items = await api.imagesByIds(batch);
+    if (generation != _generation) {
+      return const DirectoryImagesState(items: [], total: 0, offset: 0);
+    }
     return DirectoryImagesState(
       items: items,
       total: ids.length,
       offset: batch.length,
       ids: ids,
     );
+  }
+
+  Future<void> retry() async {
+    final scope = (path: _query.path, recursive: _query.recursive);
+    if (!_query.byDate &&
+        ref.read(directoryImageOrderProvider(scope)).hasError) {
+      ref.invalidate(directoryImageOrderProvider(scope));
+    }
+    ref.invalidateSelf();
   }
 
   Future<void> loadMore() async {

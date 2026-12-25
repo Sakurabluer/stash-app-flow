@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/server/server_session.dart';
+import '../../shared/providers.dart';
 import '../../shared/widgets/image_widgets.dart';
 import 'directory_images.dart';
 import 'directory_index.dart';
@@ -31,6 +32,11 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
   int _position = 0;
   bool _restoring = false;
   bool _restoreFailed = false;
+  bool _restorePaused = false;
+  int _restoreSeq = 0;
+  bool _syncPage = false;
+  bool _syncScheduled = false;
+  bool _jumping = false;
 
   @override
   void initState() {
@@ -46,6 +52,7 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
   }
 
   Future<void> _move(int delta) async {
+    if (_restoring) return;
     final current = ref
         .read(directoryImagesProvider(widget.query))
         .asData
@@ -68,9 +75,29 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
   @override
   Widget build(BuildContext context) {
     if (ref.watch(activeServerSessionProvider)?.id != _serverId) {
+      _restoring = false;
+      _restoreFailed = false;
+      _restorePaused = false;
+      _restoreSeq++;
+      _syncPage = false;
+      _jumping = false;
+      _position = 0;
+      final oldPages = _pages;
+      _pages = null;
+      if (oldPages != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => oldPages.dispose());
+      }
       return Scaffold(
         appBar: AppBar(title: const Text('图片浏览已结束')),
         body: const Center(child: Text('服务器已切换，请返回后重新打开图片。')),
+      );
+    }
+    if (!widget.query.byDate) {
+      ref.watch(
+        directoryImageOrderProvider((
+          path: widget.query.path,
+          recursive: widget.query.recursive,
+        )),
       );
     }
     final result = ref.watch(directoryImagesProvider(widget.query));
@@ -81,8 +108,9 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
         body: result.hasError
             ? Center(
                 child: TextButton(
-                  onPressed: () =>
-                      ref.invalidate(directoryImagesProvider(widget.query)),
+                  onPressed: () => ref
+                      .read(directoryImagesProvider(widget.query).notifier)
+                      .retry(),
                   child: const Text('图片列表加载失败，点击重试'),
                 ),
               )
@@ -96,68 +124,156 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
       );
     }
     var targetIndex = data.items.indexWhere((item) => item.id == _currentId);
-    if (data.error != null) _restoreFailed = true;
+    final hasError = data.error != null;
+    if (hasError) {
+      // A temporary load failure must keep the target ID so a later retry can
+      // still restore it; pause automatic restore until the error clears.
+      _restorePaused = true;
+    } else {
+      _restorePaused = false;
+      // Absent with more pages still unchecked is not removal; only an
+      // error-free, fully loaded list confirms the target is gone.
+      _restoreFailed = targetIndex < 0 && !data.hasMore;
+    }
     if (targetIndex < 0 &&
         data.hasMore &&
         !_restoring &&
-        !_restoreFailed) {
+        !_restoreFailed &&
+        !_restorePaused &&
+        !hasError &&
+        !data.loadingMore) {
       _restoring = true;
+      final seq = ++_restoreSeq;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
         final serverId = _serverId;
-        final notifier = ref.read(
-          directoryImagesProvider(widget.query).notifier,
-        );
-        for (var attempts = 0; attempts < 5; attempts++) {
-          if (!mounted ||
-              ref.read(activeServerSessionProvider)?.id != serverId) {
-            break;
+        final api = ref.read(stashApiProvider);
+        bool sameSession() =>
+            mounted &&
+            ref.read(activeServerSessionProvider)?.id == serverId &&
+            identical(ref.read(stashApiProvider), api);
+        void endRestore() {
+          if (mounted && _restoring && seq == _restoreSeq) {
+            setState(() => _restoring = false);
           }
-          final current = ref
-              .read(directoryImagesProvider(widget.query))
-              .asData
-              ?.value;
+        }
+
+        if (!sameSession()) {
+          endRestore();
+          return;
+        }
+        final targetId = _currentId;
+        final provider = directoryImagesProvider(widget.query);
+        final notifier = ref.read(provider.notifier);
+        bool sameProvider() =>
+            sameSession() &&
+            seq == _restoreSeq &&
+            identical(ref.read(provider.notifier), notifier);
+        for (var attempts = 0; attempts < 5; attempts++) {
+          if (!sameProvider()) {
+            endRestore();
+            return;
+          }
+          final current = ref.read(provider).asData?.value;
           if (current == null ||
               !current.hasMore ||
-              current.error != null) {
+              current.error != null ||
+              current.loadingMore) {
             break;
           }
           final before = current.items.length;
-          await notifier.loadMore();
-          if (!mounted) return;
-          final after = ref
-              .read(directoryImagesProvider(widget.query))
-              .asData
-              ?.value;
+          try {
+            await notifier.loadMore();
+          } catch (_) {
+            if (sameProvider()) {
+              break;
+            }
+            endRestore();
+            return;
+          }
+          if (!sameProvider()) {
+            endRestore();
+            return;
+          }
+          final after = ref.read(provider).asData?.value;
           if (after == null ||
               after.error != null ||
               after.items.length == before) {
             break;
           }
-          if (after.items.any((item) => item.id == _currentId)) break;
+          if (targetId != null &&
+              after.items.any((item) => item.id == targetId)) {
+            break;
+          }
         }
-        if (mounted) setState(() => _restoring = false);
+        if (!sameProvider()) {
+          endRestore();
+          return;
+        }
+        final settled = ref.read(provider).asData?.value;
+        // Only settle when the target is confirmed gone (all pages loaded
+        // without error); a temporary failure pauses auto-restore, and a
+        // still-paged list keeps the target for the next restore round.
+        if (seq == _restoreSeq &&
+            settled != null &&
+            targetId != null &&
+            !settled.items.any((item) => item.id == targetId)) {
+          if (settled.error != null) {
+            _restorePaused = true;
+          } else if (!settled.hasMore) {
+            _restoreFailed = true;
+          }
+        }
+        endRestore();
       });
     }
-    if (targetIndex >= 0 && targetIndex != _position) {
-      _position = targetIndex;
-      if (_pages != null && _pages!.hasClients) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted &&
-              _pages != null &&
-              _pages!.hasClients &&
-              _position == targetIndex) {
-            _pages!.jumpToPage(targetIndex);
-          }
-        });
+    final restoringTarget = targetIndex < 0 && !_restoreFailed;
+    if (targetIndex >= 0) {
+      if (_position != targetIndex) {
+        _position = targetIndex;
+        _syncPage = true;
+      }
+    } else {
+      final fallback = _position.clamp(0, data.items.length - 1);
+      if (_position != fallback) {
+        _position = fallback;
+        // Keep the index in range without jumping on every appended page;
+        // sync once when the target appears or removal is confirmed.
+        _syncPage = true;
+      }
+      if (!restoringTarget) {
+        // The current image was removed (or could not be restored): settle on
+        // the visible fallback item so title, page counter and PageView agree.
+        _currentId = data.items[_position].id;
       }
     }
     if (_pages == null) {
-      _position = targetIndex < 0 ? 0 : targetIndex;
       _pages = PageController(initialPage: _position);
-    } else if (targetIndex < 0 &&
-        _position >= data.items.length) {
-      _position = data.items.isEmpty ? 0 : data.items.length - 1;
+      _syncPage = false;
+    } else if (_syncPage && !restoringTarget && !hasError && !_syncScheduled) {
+      _syncScheduled = true;
+      final controller = _pages!;
+      final target = _position;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _syncScheduled = false;
+        if (!mounted ||
+            _pages != controller ||
+            !controller.hasClients ||
+            _position != target) {
+          return;
+        }
+        if (controller.page?.round() != target) {
+          // jumpToPage reports the target synchronously (possibly via
+          // intermediate pages); ignore callbacks only during the jump call.
+          _jumping = true;
+          try {
+            controller.jumpToPage(target);
+          } finally {
+            _jumping = false;
+          }
+        }
+        _syncPage = false;
+      });
     }
     final current = data.items[_position.clamp(0, data.items.length - 1)];
     final hidden = ref.watch(directoryProvider.select((s) => s.hidden));
@@ -189,9 +305,14 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
         controller: _pages,
         itemCount: data.items.length + (data.hasMore ? 1 : 0),
         onPageChanged: (index) {
+          if (_jumping) return;
           setState(() {
             _position = index;
-            if (index < data.items.length) _currentId = data.items[index].id;
+            // Keep the target ID while a post-refresh restore is loading more
+            // pages, or while a temporary failure is waiting to be retried.
+            if (!_restoring && !restoringTarget && index < data.items.length) {
+              _currentId = data.items[index].id;
+            }
           });
           if (index >= data.items.length - 3 && data.error == null) {
             ref.read(directoryImagesProvider(widget.query).notifier).loadMore();
@@ -254,12 +375,16 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   TextButton.icon(
-                    onPressed: _position > 0 ? () => _move(-1) : null,
+                    onPressed: !_restoring && _position > 0
+                        ? () => _move(-1)
+                        : null,
                     icon: const Icon(Icons.chevron_left),
                     label: const Text('上一张'),
                   ),
                   TextButton.icon(
-                    onPressed: _position < data.items.length - 1 || data.hasMore
+                    onPressed:
+                        !_restoring &&
+                            (_position < data.items.length - 1 || data.hasMore)
                         ? () => _move(1)
                         : null,
                     icon: const Icon(Icons.chevron_right),
