@@ -208,7 +208,9 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
   bool _byDate = false;
   bool _descending = false;
   bool _kindInitialized = false;
+  bool _sortInitialized = false;
   DirectoryIndex? _index;
+  bool _indexComplete = false;
   String _hiddenKey = '';
   List<String> _ids = [];
   List<String> _loadedIds = [];
@@ -295,11 +297,10 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
     final position = targetId == null ? -1 : _ids.indexOf(targetId);
     if (!focus &&
         _scenes.isNotEmpty &&
-        position >= _start &&
-        position < _end &&
-        _windowMatches()) {
-      // Keep the already loaded window only when the refreshed snapshot has
-      // the same IDs around the located video.
+        _windowMatches() &&
+        (targetId == null || (position >= _start && position < _end))) {
+      // Keep the already loaded window when the refreshed snapshot has the
+      // same IDs around the located video, or for a plain directory refresh.
       _end = (_start + _scenes.length).clamp(0, _ids.length);
       _loading = false;
       _error = null;
@@ -371,6 +372,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
     setState(() {
       _images = images;
       _kindInitialized = true;
+      _sortInitialized = true;
       _byDate = images;
       _descending = images;
       _resetVideos(ref.read(directoryProvider));
@@ -386,6 +388,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
         _byDate = action == 'date';
         _descending = _byDate;
       }
+      _sortInitialized = true;
       _resetVideos(ref.read(directoryProvider));
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -424,23 +427,30 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
   }
 
   Widget _scopeHeader(DirectoryState state) {
-    final imageCount = ref.watch(directoryImageCountProvider(_scope));
-    final allCount = widget.recursive
-        ? imageCount
-        : ref.watch(
-            directoryImageCountProvider((path: widget.path!, recursive: true)),
-          );
+    final complete = state.complete;
+    final imageCount = complete
+        ? ref.watch(directoryImageCountProvider(_scope))
+        : null;
+    final allCount = !complete
+        ? null
+        : widget.recursive
+        ? imageCount?.asData?.value
+        : ref
+              .watch(
+                directoryImageCountProvider((
+                  path: widget.path!,
+                  recursive: true,
+                )),
+              )
+              .asData
+              ?.value;
     final index = state.index!;
-    final videos = index.sceneCount(
-      widget.path!,
-      recursive: widget.recursive,
-      hidden: state.hidden,
-    );
-    final allVideos = index.sceneCount(
-      widget.path!,
-      recursive: true,
-      hidden: state.hidden,
-    );
+    final videos = complete
+        ? '${index.sceneCount(widget.path!, recursive: widget.recursive, hidden: state.hidden)}'
+        : '…';
+    final allVideos = complete
+        ? '${index.sceneCount(widget.path!, recursive: true, hidden: state.hidden)}'
+        : '…';
     return ColoredBox(
       color: StashColors.background,
       child: Padding(
@@ -466,7 +476,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                         _contentsLocation(widget.path!, images: true),
                       ),
                       child: Text(
-                        '全部图片 ${allCount.asData?.value ?? '…'}',
+                        '全部图片 ${allCount ?? '…'}',
                         maxLines: 1,
                       ),
                     ),
@@ -499,12 +509,12 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                         child: ChoiceChip(
                           label: FittedBox(
                             child: Text(
-                              '图片 ${imageCount.hasError ? '重试' : imageCount.asData?.value ?? '…'}',
+                              '图片 ${imageCount == null ? '…' : imageCount.hasError ? '重试' : imageCount.asData?.value ?? '…'}',
                             ),
                           ),
                           selected: _images,
                           onSelected: (_) {
-                            if (imageCount.hasError) {
+                            if (imageCount?.hasError ?? false) {
                               ref.invalidate(
                                 directoryImageCountProvider(_scope),
                               );
@@ -709,7 +719,106 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
   List<Widget> _imageSlivers(DirectoryState state) {
     final query = _imageQuery;
     final result = ref.watch(directoryImagesProvider(query));
+    final hiddenKey = jsonEncode(state.hidden.toList()..sort());
+    final retained = result.hasValue ? result.value : null;
+    final sameHidden =
+        retained == null ||
+        retained.hiddenKey == null ||
+        retained.hiddenKey == hiddenKey;
+    List<Widget> dataSlivers(DirectoryImagesState data) => [
+      SliverToBoxAdapter(
+        child: ListTile(
+          title: Text(
+            '${data.total} 张图片（${widget.recursive ? '含子目录' : '本层'}）',
+          ),
+          subtitle: Text('已加载 ${data.items.length} 张'),
+        ),
+      ),
+      if (data.items.isEmpty)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('当前范围没有已收录图片。可以查看全部子目录图片，或扫描新文件。'),
+          ),
+        ),
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        sliver: SliverLayoutBuilder(
+          builder: (_, constraints) {
+            final columns = _columns(constraints.crossAxisExtent);
+            final width =
+                (constraints.crossAxisExtent - (columns - 1) * 11) / columns;
+            return SliverGrid.builder(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisExtent: width * 1.05 + (widget.recursive ? 94 : 60),
+                crossAxisSpacing: 11,
+                mainAxisSpacing: 16,
+              ),
+              itemCount: data.items.length,
+              itemBuilder: (_, i) {
+                final image = data.items[i];
+                return Column(
+                  children: [
+                    Expanded(
+                      child: StashImageCard(
+                        image: image,
+                        onTap: () =>
+                            Navigator.of(context, rootNavigator: true).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => DirectoryImageViewer(
+                                  query: query,
+                                  initialId: image.id,
+                                  standalone: widget.standalone,
+                                ),
+                              ),
+                            ),
+                      ),
+                    ),
+                    if (widget.recursive)
+                      _sourceButton(_source(image.filePaths, state)),
+                  ],
+                );
+              },
+            );
+          },
+        ),
+      ),
+      if (data.error != null)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                Text(data.error!),
+                TextButton(
+                  onPressed: () => ref
+                      .read(directoryImagesProvider(query).notifier)
+                      .loadMore(),
+                  child: const Text('重试加载'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (data.loadingMore)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ),
+      if (data.hasMore && !data.loadingMore && data.error == null)
+        SliverToBoxAdapter(
+          child: TextButton(
+            onPressed: () =>
+                ref.read(directoryImagesProvider(query).notifier).loadMore(),
+            child: const Text('加载更多图片'),
+          ),
+        ),
+    ];
     return result.when(
+      skipLoadingOnReload: sameHidden,
       loading: () => [
         SliverToBoxAdapter(
           child: Padding(
@@ -725,6 +834,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
         ),
       ],
       error: (error, _) => [
+        if (result.hasValue && sameHidden) ...dataSlivers(result.requireValue),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -741,98 +851,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
           ),
         ),
       ],
-      data: (data) => [
-        SliverToBoxAdapter(
-          child: ListTile(
-            title: Text(
-              '${data.total} 张图片（${widget.recursive ? '含子目录' : '本层'}）',
-            ),
-            subtitle: Text('已加载 ${data.items.length} 张'),
-          ),
-        ),
-        if (data.items.isEmpty)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('当前范围没有已收录图片。可以查看全部子目录图片，或扫描新文件。'),
-            ),
-          ),
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          sliver: SliverLayoutBuilder(
-            builder: (_, constraints) {
-              final columns = _columns(constraints.crossAxisExtent);
-              final width =
-                  (constraints.crossAxisExtent - (columns - 1) * 11) / columns;
-              return SliverGrid.builder(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisExtent: width * 1.05 + (widget.recursive ? 94 : 60),
-                  crossAxisSpacing: 11,
-                  mainAxisSpacing: 16,
-                ),
-                itemCount: data.items.length,
-                itemBuilder: (_, i) {
-                  final image = data.items[i];
-                  return Column(
-                    children: [
-                      Expanded(
-                        child: StashImageCard(
-                          image: image,
-                          onTap: () =>
-                              Navigator.of(context, rootNavigator: true).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => DirectoryImageViewer(
-                                    query: query,
-                                    initialId: image.id,
-                                    standalone: widget.standalone,
-                                  ),
-                                ),
-                              ),
-                        ),
-                      ),
-                      if (widget.recursive)
-                        _sourceButton(_source(image.filePaths, state)),
-                    ],
-                  );
-                },
-              );
-            },
-          ),
-        ),
-        if (data.error != null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  Text(data.error!),
-                  TextButton(
-                    onPressed: () => ref
-                        .read(directoryImagesProvider(query).notifier)
-                        .loadMore(),
-                    child: const Text('重试加载'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        if (data.loadingMore)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          ),
-        if (data.hasMore && !data.loadingMore && data.error == null)
-          SliverToBoxAdapter(
-            child: TextButton(
-              onPressed: () =>
-                  ref.read(directoryImagesProvider(query).notifier).loadMore(),
-              child: const Text('加载更多图片'),
-            ),
-          ),
-      ],
+      data: dataSlivers,
     );
   }
 
@@ -842,11 +861,14 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
     final index = state.index;
     final hiddenKey = jsonEncode(state.hidden.toList()..sort());
     if (index != null &&
-        (!identical(index, _index) || hiddenKey != _hiddenKey)) {
+        (!identical(index, _index) ||
+            hiddenKey != _hiddenKey ||
+            state.complete != _indexComplete)) {
       final focus = _index == null;
       _index = index;
       _hiddenKey = hiddenKey;
-      if (!_kindInitialized && widget.path != null) {
+      _indexComplete = state.complete;
+      if (!_kindInitialized && widget.path != null && state.complete) {
         _images =
             widget.initialImages ||
             (!widget.recursive &&
@@ -857,8 +879,10 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                       hidden: state.hidden,
                     ) ==
                     0);
-        _byDate = _images;
-        _descending = _images;
+        if (!_sortInitialized) {
+          _byDate = _images;
+          _descending = _images;
+        }
         _kindInitialized = true;
       }
       _resetVideos(state, focus: focus);
@@ -931,16 +955,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (state.loading) ...[
-                    const LinearProgressIndicator(),
-                    Text(
-                      '正在更新目录${state.total > 0 ? ' · 视频 ${state.loaded}/${state.total}' : ''}${index != null ? ' · 当前显示缓存' : ''}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: StashColors.muted,
-                      ),
-                    ),
-                  ] else if (index != null)
+                  if (index != null && state.complete)
                     Text(
                       '目录更新：${_time(index.updatedAt)}',
                       style: const TextStyle(
@@ -960,6 +975,10 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
               ),
             ),
           ),
+          if (index == null)
+            _neutralPlaceholder(
+              state.loading ? '目录加载中…' : '暂无可显示内容',
+            ),
           if (widget.path == null && index != null) ...[
             if (pinned.isNotEmpty) ...[
               const SliverToBoxAdapter(child: ListTile(title: Text('常用目录'))),
@@ -983,12 +1002,17 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
               standalone: widget.standalone,
             ),
             if (roots.isEmpty)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('没有可显示的媒体目录。可在右上角菜单中恢复隐藏目录，或扫描媒体库。'),
+              if (!state.complete)
+                _neutralPlaceholder(
+                  state.loading ? '目录加载中…' : '暂无可显示内容',
+                )
+              else
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('没有可显示的媒体目录。可在右上角菜单中恢复隐藏目录，或扫描媒体库。'),
+                  ),
                 ),
-              ),
           ],
           if (widget.path != null && node != null) ...[
             if (!widget.recursive && children.isNotEmpty) ...[
@@ -999,20 +1023,51 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                 standalone: widget.standalone,
               ),
             ],
-            if (_images) ..._imageSlivers(state) else ..._videoSlivers(state),
+            if (!state.complete)
+              _neutralPlaceholder(
+                state.loading ? '内容加载中…' : '内容暂不可用',
+              )
+            else if (_images)
+              ..._imageSlivers(state)
+            else
+              ..._videoSlivers(state),
           ],
           if (widget.path != null && index != null && node == null)
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('此目录暂无已收录内容，或已从服务器移除。可刷新目录后重试。'),
+            if (!state.complete)
+              _neutralPlaceholder(
+                state.loading ? '目录加载中…' : '暂无可显示内容',
+              )
+            else
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('此目录暂无已收录内容，或已从服务器移除。可刷新目录后重试。'),
+                ),
               ),
-            ),
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
       ),
     );
   }
+
+  Widget _neutralPlaceholder(String label) => SliverToBoxAdapter(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32),
+      child: Center(
+        child: Column(
+          children: [
+            const Icon(
+              Icons.folder_outlined,
+              size: 40,
+              color: StashColors.muted,
+            ),
+            const SizedBox(height: 10),
+            Text(label, style: const TextStyle(color: StashColors.muted)),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _folderSliver(
     List<MediaDirectory> folders,
@@ -1062,15 +1117,20 @@ class _FolderRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(directoryProvider);
-    final counts = ref.watch(folderImageCountsProvider(batch));
-    final images = counts.asData?.value[folder.path];
-    final videos =
-        state.index?.sceneCount(
-          folder.path,
-          recursive: true,
-          hidden: state.hidden,
-        ) ??
-        0;
+    final complete = state.complete;
+    final counts = complete ? ref.watch(folderImageCountsProvider(batch)) : null;
+    final images = complete ? counts?.asData?.value[folder.path] : null;
+    final videos = complete
+        ? state.index?.sceneCount(
+            folder.path,
+            recursive: true,
+            hidden: state.hidden,
+          )
+        : null;
+    final imageLabel = complete
+        ? (images ?? (counts!.hasError ? '读取失败' : '…'))
+        : '…';
+    final hasError = counts?.hasError ?? false;
     return ListTile(
       leading: Icon(
         folder.archive ? Icons.folder_zip_outlined : Icons.folder_outlined,
@@ -1081,9 +1141,7 @@ class _FolderRow extends ConsumerWidget {
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text(
-        '视频 $videos · 图片 ${images ?? (counts.hasError ? '读取失败' : '…')}（含子目录）',
-      ),
+      subtitle: Text('视频 ${videos ?? '…'} · 图片 $imageLabel（含子目录）'),
       onTap: () => context.push(
         directoryLocation(folder.path, standalone: standalone),
       ),
@@ -1107,7 +1165,7 @@ class _FolderRow extends ConsumerWidget {
             ),
           ),
           const PopupMenuItem(value: 'hide', child: Text('隐藏此目录')),
-          if (counts.hasError)
+          if (hasError)
             const PopupMenuItem(value: 'retry', child: Text('重新读取图片数量')),
         ],
       ),
@@ -1150,8 +1208,11 @@ class SameDirectoryEntry extends ConsumerWidget {
     if (paths.isEmpty) return const SizedBox.shrink();
     final state = ref.watch(directoryProvider);
     String label(String path) {
-      final count = state.index?.sceneCount(path, hidden: state.hidden);
-      return '${pathName(path)} · ${count == null ? '正在统计…' : '$count 部视频（本层${state.loading ? '，缓存' : ''}）'}';
+      final index = state.index;
+      final count = index != null && state.complete
+          ? index.sceneCount(path, hidden: state.hidden)
+          : null;
+      return '${pathName(path)} · ${count == null ? '…' : '$count 部视频（本层）'}';
     }
 
     return ListTile(

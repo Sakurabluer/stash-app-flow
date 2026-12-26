@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -23,6 +24,7 @@ class DirectoryState {
     this.total = 0,
     this.pinned = const {},
     this.hidden = const {},
+    this.complete = true,
   });
   final DirectoryIndex? index;
   final bool loading;
@@ -31,6 +33,10 @@ class DirectoryState {
   final int total;
   final Set<String> pinned;
   final Set<String> hidden;
+
+  /// Whether [index] contains both folders and videos. When false, [index]
+  /// only describes the directory tree and must not be cached.
+  final bool complete;
 
   bool isHidden(String path) => hidden.any((root) => pathWithin(path, root));
 
@@ -42,6 +48,7 @@ class DirectoryState {
     int? total,
     Set<String>? pinned,
     Set<String>? hidden,
+    bool? complete,
   }) => DirectoryState(
     index: index ?? this.index,
     loading: loading ?? this.loading,
@@ -50,6 +57,7 @@ class DirectoryState {
     total: total ?? this.total,
     pinned: pinned ?? this.pinned,
     hidden: hidden ?? this.hidden,
+    complete: complete ?? this.complete,
   );
 }
 
@@ -57,11 +65,31 @@ final directoryProvider = NotifierProvider<DirectoryController, DirectoryState>(
   DirectoryController.new,
 );
 
+/// Warms up the directory snapshot in the background after the home screen's
+/// first request, keeping [directoryProvider] alive across page changes.
+/// One connection triggers one automatic restore/fetch through
+/// [DirectoryController.build]; switching servers rebuilds this provider.
+final directoryWarmupProvider = Provider<void>((ref) {
+  final session = ref.watch(activeServerSessionProvider);
+  if (session == null) return;
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
+  unawaited(() async {
+    try {
+      await ref.read(recentScenesProvider.future);
+    } catch (_) {
+      // A failed home request must not block directory warmup.
+    }
+    if (disposed) return;
+    ref.listen(directoryProvider, (_, _) {});
+  }());
+});
+
 class DirectoryController extends Notifier<DirectoryState> {
   int _generation = 0;
   StashApiClient? _api;
   String? _serverId;
-  bool _refreshAgain = false;
+  bool _restored = false;
   Future<void>? _inFlight;
   Future<void>? _afterScanInFlight;
   Future<void>? _restoreFuture;
@@ -71,43 +99,59 @@ class DirectoryController extends Notifier<DirectoryState> {
     _api = ref.watch(stashApiProvider);
     _serverId = ref.watch(activeServerSessionProvider)?.id;
     final generation = ++_generation;
-    _refreshAgain = false;
+    _restored = false;
     _inFlight = null;
     _afterScanInFlight = null;
+    _restoreFuture = null;
     ref.onDispose(() => _generation++);
     final id = _serverId;
     if (id != null && _api != null) {
       _restoreFuture = Future.microtask(() => _restore(id, generation));
     }
-    return DirectoryState(loading: id != null);
+    return DirectoryState(loading: id != null, complete: false);
   }
 
   Future<void> _restore(String id, int generation) async {
-    final preferences = await SharedPreferences.getInstance();
-    DirectoryIndex? index;
     try {
-      final raw =
-          preferences.getString('directory_index_v2_$id') ??
-          preferences.getString('directory_index_v1_$id');
-      if (raw != null) index = await compute(_decodeIndex, raw);
-    } catch (_) {
-      // A corrupt/old cache is replaced with a fresh complete snapshot.
+      SharedPreferences? preferences;
+      DirectoryIndex? index;
+      try {
+        preferences = await SharedPreferences.getInstance();
+        final raw =
+            preferences.getString('directory_index_v2_$id') ??
+            preferences.getString('directory_index_v1_$id');
+        if (raw != null) index = await compute(_decodeIndex, raw);
+      } catch (_) {
+        // A corrupt/old cache is replaced with a fresh complete snapshot.
+      }
+      if (generation != _generation) return;
+      state = DirectoryState(
+        index: index,
+        loading: true,
+        complete: index != null,
+        pinned:
+            preferences?.getStringList('directory_pinned_$id')?.toSet() ?? {},
+        hidden:
+            preferences?.getStringList('directory_hidden_$id')?.toSet() ?? {},
+      );
+      await _runFetch();
+    } finally {
+      if (generation == _generation) {
+        _restored = true;
+      }
     }
-    if (generation != _generation) return;
-    state = DirectoryState(
-      index: index,
-      loading: true,
-      pinned: preferences.getStringList('directory_pinned_$id')?.toSet() ?? {},
-      hidden: preferences.getStringList('directory_hidden_$id')?.toSet() ?? {},
-    );
-    await _runFetch();
   }
 
-  Future<void> refresh() {
-    if (_api == null) return Future<void>.value();
+  Future<void> refresh() async {
+    if (_api == null) return;
+    final restoring = _restoreFuture;
+    if (!_restored && restoring != null) {
+      await restoring;
+      return;
+    }
     final pending = _inFlight;
     if (pending != null) return pending;
-    return _runFetch();
+    await _runFetch();
   }
 
   /// Refreshes lists/directories after a scan and waits for the actual result.
@@ -150,42 +194,58 @@ class DirectoryController extends Notifier<DirectoryState> {
     final api = _api;
     final serverId = _serverId;
     if (api == null || serverId == null) return;
-    if (!state.loading) {
-      state = state.copyWith(loading: true, loaded: 0, total: 0, error: null);
-    }
+    final hadComplete = state.index != null && state.complete;
+    state = state.copyWith(loading: true, loaded: 0, total: 0, error: null);
     try {
       final config = await api.scanConfiguration();
-      final videos = <String, DirectoryVideo>{};
+      if (generation != _generation) return;
       final folders = <String, ServerFolder>{};
-      await Future.wait<void>([
-        () async {
-          for (var page = 1; ; page++) {
-            final result = await api.directoryPage(page);
-            if (generation != _generation) return;
-            for (final video in result.videos) {
-              videos[video.id] = video;
-            }
-            state = state.copyWith(loaded: videos.length, total: result.total);
-            if (videos.length >= result.total) break;
-            if (result.videos.isEmpty) {
-              throw const StashApiException('视频数据发生变化，请刷新重试');
-            }
-          }
-        }(),
-        () async {
-          for (var page = 1; ; page++) {
-            final result = await api.folderPage(page);
-            if (generation != _generation) return;
-            for (final folder in result.folders) {
-              folders[folder.id] = folder;
-            }
-            if (folders.length >= result.total) break;
-            if (result.folders.isEmpty) {
-              throw const StashApiException('目录数据发生变化，请刷新重试');
-            }
-          }
-        }(),
-      ]);
+      for (var page = 1; ; page++) {
+        final result = await api.folderPage(page);
+        if (generation != _generation) return;
+        for (final folder in result.folders) {
+          folders[folder.id] = folder;
+        }
+        if (folders.length >= result.total) break;
+        if (result.folders.isEmpty) {
+          throw const StashApiException('目录数据发生变化，请刷新重试');
+        }
+      }
+      // Without a complete snapshot, publish the directory tree first so the
+      // user can browse while videos are still loading.
+      if (!hadComplete) {
+        final treePayload = {
+          'videos': const <Object>[],
+          'roots': config.roots,
+          'updatedAt': DateTime.now().toIso8601String(),
+          'folders': folders.values.map((f) => f.toJson()).toList(),
+        };
+        final tree = await compute(_buildIndex, treePayload);
+        if (generation != _generation) return;
+        state = state.copyWith(
+          index: tree,
+          complete: false,
+          loading: true,
+          loaded: 0,
+          total: 0,
+          error: null,
+        );
+      }
+      final videos = <String, DirectoryVideo>{};
+      for (var page = 1; ; page++) {
+        final result = await api.directoryPage(page);
+        if (generation != _generation) return;
+        for (final video in result.videos) {
+          videos[video.id] = video;
+        }
+        if (!hadComplete) {
+          state = state.copyWith(loaded: videos.length, total: result.total);
+        }
+        if (videos.length >= result.total) break;
+        if (result.videos.isEmpty) {
+          throw const StashApiException('视频数据发生变化，请刷新重试');
+        }
+      }
       if (generation != _generation) return;
       final payload = {
         'videos': videos.values.map((v) => v.toJson()).toList(),
@@ -195,9 +255,17 @@ class DirectoryController extends Notifier<DirectoryState> {
       };
       final index = await compute(_buildIndex, payload);
       if (generation != _generation) return;
-      state = state.copyWith(index: index, loading: false, error: null);
+      state = state.copyWith(
+        index: index,
+        complete: true,
+        loading: false,
+        loaded: videos.length,
+        total: videos.length,
+        error: null,
+      );
       try {
         final preferences = await SharedPreferences.getInstance();
+        if (generation != _generation) return;
         await preferences.setString(
           'directory_index_v2_$serverId',
           jsonEncode(payload),
@@ -211,11 +279,6 @@ class DirectoryController extends Notifier<DirectoryState> {
       if (generation == _generation) {
         state = state.copyWith(loading: false, error: error.toString());
       }
-    }
-    if (generation == _generation && _refreshAgain) {
-      _refreshAgain = false;
-      state = state.copyWith(loading: true, loaded: 0, total: 0);
-      await _fetch(generation);
     }
   }
 

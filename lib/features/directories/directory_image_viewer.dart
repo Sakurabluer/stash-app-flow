@@ -92,6 +92,22 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
         body: const Center(child: Text('服务器已切换，请返回后重新打开图片。')),
       );
     }
+    final complete = ref.watch(directoryProvider.select((s) => s.complete));
+    if (!complete) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('图片')),
+        body: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 12),
+              Text('图片列表加载中…'),
+            ],
+          ),
+        ),
+      );
+    }
     if (!widget.query.byDate) {
       ref.watch(
         directoryImageOrderProvider((

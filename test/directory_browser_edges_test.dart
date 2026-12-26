@@ -141,6 +141,18 @@ class _FixedDirectory extends DirectoryController {
   DirectoryState build() => DirectoryState(loading: false, index: index);
 }
 
+class _MutableDirectory extends DirectoryController {
+  _MutableDirectory(this.initial);
+  final DirectoryState initial;
+
+  @override
+  DirectoryState build() => initial;
+
+  void update(DirectoryState next) {
+    state = next;
+  }
+}
+
 final _indexStateProvider = StateProvider<DirectoryIndex?>((ref) => null);
 
 class _WatchingDirectory extends DirectoryController {
@@ -1045,6 +1057,74 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(prevButton().onPressed, isNotNull, reason: '恢复完成后上一张应可用');
     expect(nextButton().onPressed, isNotNull, reason: '恢复完成后下一张应可用');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('图片查看器在 complete 从 true 变 false 时显示加载中而非已无图片，恢复后继续显示图片', (
+    tester,
+  ) async {
+    final api = _FakeApi()..images.add(_image(1));
+    final controller = _MutableDirectory(
+      DirectoryState(loading: false, complete: true, index: _mediaIndex()),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeServerSessionProvider.overrideWith((ref) => _session()),
+        stashApiProvider.overrideWith((ref) => api),
+        directoryProvider.overrideWith(() => controller),
+      ],
+    );
+    addTearDown(container.dispose);
+    const query = (
+      path: '/media',
+      recursive: false,
+      byDate: true,
+      descending: true,
+    );
+    final sub = container.listen(directoryImagesProvider(query), (_, _) {});
+    addTearDown(sub.close);
+    await container.read(directoryImagesProvider(query).future);
+
+    await _mountViewer(tester, container, query, 'i1');
+    expect(find.text('第1张'), findsOneWidget);
+    expect(find.text('1 / 1'), findsOneWidget);
+    expect(find.text('此范围已没有图片，请返回刷新。'), findsNothing);
+
+    // complete 变为 false：不得显示“此范围已没有图片”，应显示加载中。
+    controller.update(
+      DirectoryState(loading: true, complete: false, index: _mediaIndex()),
+    );
+    await _pumpUntil(
+      tester,
+      () => find.text('图片列表加载中…').evaluate().isNotEmpty,
+      reason: 'complete 为 false 时应显示图片列表加载中',
+    );
+    await _pumpFrames(tester, 20);
+    expect(find.text('此范围已没有图片，请返回刷新。'), findsNothing);
+    expect(find.text('图片列表加载中…'), findsOneWidget);
+    expect(find.text('第1张'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // 恢复 complete 为 true 后重新加载并显示图片。
+    controller.update(
+      DirectoryState(loading: false, complete: true, index: _mediaIndex()),
+    );
+    await _pumpUntil(
+      tester,
+      () =>
+          find.text('第1张').evaluate().isNotEmpty &&
+          find.text('1 / 1').evaluate().isNotEmpty &&
+          find.byKey(const ValueKey('i1')).evaluate().isNotEmpty,
+      reason: 'complete 恢复后应重新显示图片',
+    );
+    await _pumpFrames(tester, 20);
+    expect(find.text('图片列表加载中…'), findsNothing);
+    expect(find.text('此范围已没有图片，请返回刷新。'), findsNothing);
+    expect(find.text('第1张'), findsOneWidget);
+    expect(find.text('1 / 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

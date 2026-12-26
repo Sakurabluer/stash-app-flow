@@ -64,7 +64,8 @@ final directoryImageOrderProvider = FutureProvider.autoDispose
       final api = ref.watch(stashApiProvider);
       final index = ref.watch(directoryProvider.select((s) => s.index));
       final hidden = ref.watch(directoryProvider.select((s) => s.hidden));
-      if (api == null || index == null) return const [];
+      final complete = ref.watch(directoryProvider.select((s) => s.complete));
+      if (api == null || index == null || !complete) return const [];
       var cancelled = false;
       ref.onDispose(() => cancelled = true);
       final filter = imageScopeFilter(
@@ -94,12 +95,13 @@ final directoryImageOrderProvider = FutureProvider.autoDispose
     });
 
 final directoryImageCountProvider = FutureProvider.autoDispose
-    .family<int, DirectoryScope>((ref, scope) async {
+    .family<int?, DirectoryScope>((ref, scope) async {
       final api = ref.watch(stashApiProvider);
       final index = ref.watch(directoryProvider.select((s) => s.index));
       final hidden = ref.watch(directoryProvider.select((s) => s.hidden));
+      final complete = ref.watch(directoryProvider.select((s) => s.complete));
       final state = DirectoryState(index: index, hidden: hidden);
-      if (api == null || state.index == null) return 0;
+      if (api == null || state.index == null || !complete) return null;
       final result = await api.imageCounts({
         'count': imageScopeFilter(state, scope),
       });
@@ -112,8 +114,11 @@ final folderImageCountsProvider = FutureProvider.autoDispose
       final api = ref.watch(stashApiProvider);
       final index = ref.watch(directoryProvider.select((s) => s.index));
       final hidden = ref.watch(directoryProvider.select((s) => s.hidden));
+      final complete = ref.watch(directoryProvider.select((s) => s.complete));
       final state = DirectoryState(index: index, hidden: hidden);
-      if (api == null || state.index == null) return {};
+      if (api == null || state.index == null || !complete) {
+        return const <String, int>{};
+      }
       final paths = List<String>.from(jsonDecode(encodedPaths) as List);
       return api.imageCounts({
         for (final path in paths)
@@ -136,6 +141,7 @@ class DirectoryImagesState {
     this.ids,
     this.loadingMore = false,
     this.error,
+    this.hiddenKey,
   });
   final List<StashImage> items;
   final int total;
@@ -143,6 +149,7 @@ class DirectoryImagesState {
   final List<String>? ids;
   final bool loadingMore;
   final String? error;
+  final String? hiddenKey;
   bool get hasMore => offset < total;
 }
 
@@ -191,6 +198,7 @@ class DirectoryImagesController
   late DirectoryImageQuery _query;
   late Map<String, dynamic> _filter;
   StashApiClient? _api;
+  String? _hiddenKey;
 
   @override
   Future<DirectoryImagesState> build(DirectoryImageQuery arg) async {
@@ -199,11 +207,19 @@ class DirectoryImagesController
     // Loading progress does not invalidate an already loaded directory list.
     final index = ref.watch(directoryProvider.select((s) => s.index));
     final hidden = ref.watch(directoryProvider.select((s) => s.hidden));
+    final complete = ref.watch(directoryProvider.select((s) => s.complete));
+    final hiddenKey = jsonEncode(hidden.toList()..sort());
+    _hiddenKey = hiddenKey;
     final generation = ++_generation;
     ref.onDispose(() => _generation++);
     final api = _api;
-    if (api == null || index == null) {
-      return const DirectoryImagesState(items: [], total: 0, offset: 0);
+    if (api == null || index == null || !complete) {
+      return DirectoryImagesState(
+        items: const [],
+        total: 0,
+        offset: 0,
+        hiddenKey: hiddenKey,
+      );
     }
     final filter = imageScopeFilter(
       DirectoryState(index: index, hidden: hidden),
@@ -219,6 +235,7 @@ class DirectoryImagesController
         items: page.items,
         total: page.total,
         offset: page.items.length,
+        hiddenKey: hiddenKey,
       );
     }
     // Natural ordering reuses the whole-scope sorted index; details are paged here.
@@ -229,19 +246,30 @@ class DirectoryImagesController
       )).future,
     );
     if (generation != _generation) {
-      return const DirectoryImagesState(items: [], total: 0, offset: 0);
+      return DirectoryImagesState(
+        items: const [],
+        total: 0,
+        offset: 0,
+        hiddenKey: hiddenKey,
+      );
     }
     final ids = arg.descending ? ordered.reversed.toList() : ordered;
     final batch = ids.take(30).toList();
     final items = await api.imagesByIds(batch);
     if (generation != _generation) {
-      return const DirectoryImagesState(items: [], total: 0, offset: 0);
+      return DirectoryImagesState(
+        items: const [],
+        total: 0,
+        offset: 0,
+        hiddenKey: hiddenKey,
+      );
     }
     return DirectoryImagesState(
       items: items,
       total: ids.length,
       offset: batch.length,
       ids: ids,
+      hiddenKey: hiddenKey,
     );
   }
 
@@ -266,6 +294,7 @@ class DirectoryImagesController
     final generation = _generation;
     final query = _query;
     final filter = _filter;
+    final hiddenKey = _hiddenKey;
     state = AsyncData(
       DirectoryImagesState(
         items: current.items,
@@ -273,6 +302,7 @@ class DirectoryImagesController
         offset: current.offset,
         ids: current.ids,
         loadingMore: true,
+        hiddenKey: hiddenKey,
       ),
     );
     try {
@@ -308,6 +338,7 @@ class DirectoryImagesController
           total: page.total,
           offset: offset,
           ids: ids,
+          hiddenKey: hiddenKey,
         ),
       );
     } catch (error) {
@@ -319,6 +350,7 @@ class DirectoryImagesController
             offset: current.offset,
             ids: current.ids,
             error: error.toString(),
+            hiddenKey: hiddenKey,
           ),
         );
       }

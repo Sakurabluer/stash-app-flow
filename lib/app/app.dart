@@ -9,6 +9,7 @@ import '../core/server/server_session.dart';
 import '../features/favorites/favorites_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/library/library_screen.dart';
+import '../features/directories/directory_providers.dart';
 import '../features/directories/directory_screen.dart';
 import '../features/scanning/scan_provider.dart';
 import '../features/onboarding/connect_screen.dart';
@@ -27,6 +28,7 @@ class StashApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(scanProvider);
+    ref.watch(directoryWarmupProvider);
     return MaterialApp.router(
       title: 'Stash Flow',
       debugShowCheckedModeBanner: false,
