@@ -176,7 +176,8 @@ double sceneCardExtent(
   final scaler = MediaQuery.textScalerOf(context);
   final titleHeight = scaler.scale(13) * 1.25;
   final metaHeight = scaler.scale(10) * 1.25;
-  return cover + 8 + titleHeight + 3 + metaHeight + 6;
+  // Add a 1px buffer for font metric rounding so the card never overflows.
+  return cover + 8 + titleHeight + 3 + metaHeight + 7;
 }
 
 int sceneGridColumns(double width) => width >= 900
