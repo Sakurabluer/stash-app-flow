@@ -1,13 +1,11 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
-import '../../core/server/server_session.dart';
 import '../models/scene.dart';
-import '../models/scene_stream.dart';
 import '../providers.dart';
+import 'stash_network_image.dart';
 
 class SceneImage extends ConsumerWidget {
   const SceneImage({
@@ -37,25 +35,12 @@ class SceneImage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(activeServerSessionProvider);
-    if (scene.screenshotUrl.isEmpty || session == null) return _fallback();
-    final url = sanitizedMediaUrlString(
-      scene.screenshotUrl,
-      baseUrl: session.baseUrl,
-    );
-    if (url.isEmpty || !mediaUrlBelongsToServer(url, session.baseUrl)) {
-      return _fallback();
-    }
-    return CachedNetworkImage(
-      imageUrl: url,
-      cacheKey: '${session.id}:$url',
-      httpHeaders: {'ApiKey': session.apiKey},
+    return StashNetworkImage(
+      url: scene.screenshotUrl,
       fit: fit,
-      placeholder: (_, _) => const ColoredBox(
-        color: StashColors.surfaceHigh,
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      ),
-      errorWidget: (_, _, _) => _fallback(),
+      placeholder: const ColoredBox(color: StashColors.surfaceHigh),
+      invalid: _fallback(),
+      errorBuilder: (context, retry) => _fallback(),
     );
   }
 }

@@ -1,68 +1,44 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme.dart';
-import '../../core/server/server_session.dart';
-import '../models/scene_stream.dart';
 import '../models/tag_media.dart';
+import 'stash_network_image.dart';
 
-class AuthenticatedImage extends ConsumerStatefulWidget {
+class AuthenticatedImage extends ConsumerWidget {
   const AuthenticatedImage({
     super.key,
     required this.url,
     this.fit = BoxFit.contain,
+    this.decodeScale = 1.0,
+    this.decodeCap = 1600,
   });
   final String url;
   final BoxFit fit;
-  @override
-  ConsumerState<AuthenticatedImage> createState() => _AuthenticatedImageState();
-}
+  final double decodeScale;
+  final int decodeCap;
 
-class _AuthenticatedImageState extends ConsumerState<AuthenticatedImage> {
-  int _attempt = 0;
+  static const _placeholder = ColoredBox(color: StashColors.surfaceHigh);
+
+  static const _invalid = ColoredBox(
+    color: StashColors.surfaceHigh,
+    child: Center(child: Icon(Icons.image_not_supported_outlined)),
+  );
+
   @override
-  Widget build(BuildContext context) {
-    final session = ref.watch(activeServerSessionProvider);
-    if (widget.url.isEmpty || session == null) {
-      return const ColoredBox(
-        color: StashColors.surfaceHigh,
-        child: Center(child: Icon(Icons.image_not_supported_outlined)),
-      );
-    }
-    final imageUrl = sanitizedMediaUrlString(
-      widget.url,
-      baseUrl: session.baseUrl,
-    );
-    if (imageUrl.isEmpty ||
-        !mediaUrlBelongsToServer(imageUrl, session.baseUrl)) {
-      return const ColoredBox(
-        color: StashColors.surfaceHigh,
-        child: Center(child: Icon(Icons.image_not_supported_outlined)),
-      );
-    }
-    return CachedNetworkImage(
-      key: ValueKey('${session.id}:$imageUrl:$_attempt'),
-      imageUrl: imageUrl,
-      cacheKey: '${session.id}:$imageUrl',
-      httpHeaders: {'ApiKey': session.apiKey},
-      fit: widget.fit,
-      width: double.infinity,
-      placeholder: (_, _) => const ColoredBox(
-        color: StashColors.surfaceHigh,
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      ),
-      errorWidget: (_, _, _) => ColoredBox(
+  Widget build(BuildContext context, WidgetRef ref) {
+    return StashNetworkImage(
+      url: url,
+      fit: fit,
+      decodeScale: decodeScale,
+      decodeCap: decodeCap,
+      placeholder: _placeholder,
+      invalid: _invalid,
+      errorBuilder: (context, retry) => ColoredBox(
         color: StashColors.surfaceHigh,
         child: Center(
           child: TextButton.icon(
-            onPressed: () async {
-              await CachedNetworkImage.evictFromCache(
-                imageUrl,
-                cacheKey: '${session.id}:$imageUrl',
-              );
-              if (mounted) setState(() => _attempt++);
-            },
+            onPressed: retry,
             icon: const Icon(Icons.refresh, size: 18),
             label: const Text('重试'),
           ),

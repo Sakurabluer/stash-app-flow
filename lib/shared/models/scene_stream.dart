@@ -49,9 +49,17 @@ Uri sanitizeMediaUri(Uri uri) {
     }
   }
 
-  return queryParameters.isEmpty
-      ? uri.replace(query: '')
-      : uri.replace(queryParameters: queryParameters);
+  if (queryParameters.isNotEmpty) {
+    return uri.replace(queryParameters: queryParameters);
+  }
+  return Uri(
+    scheme: uri.scheme,
+    userInfo: uri.userInfo,
+    host: uri.host,
+    port: uri.hasPort ? uri.port : null,
+    path: uri.path,
+    fragment: uri.hasFragment ? uri.fragment : null,
+  );
 }
 
 /// Strips API keys from a media URL before it is used in requests or cache keys.

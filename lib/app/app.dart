@@ -27,7 +27,9 @@ class StashApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(scanProvider);
+    // Keep scan state alive without rebuilding MaterialApp on every poll or
+    // progress tick.
+    ref.listen(scanProvider, (_, _) {});
     ref.watch(directoryWarmupProvider);
     return MaterialApp.router(
       title: 'Stash Flow',

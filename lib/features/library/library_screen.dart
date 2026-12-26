@@ -279,7 +279,8 @@ class _LibraryToolbarDelegate extends SliverPersistentHeaderDelegate {
   );
 
   @override
-  bool shouldRebuild(covariant _LibraryToolbarDelegate oldDelegate) => true;
+  bool shouldRebuild(covariant _LibraryToolbarDelegate oldDelegate) =>
+      oldDelegate.child != child;
 }
 
 class _LibraryMenu extends StatefulWidget {
