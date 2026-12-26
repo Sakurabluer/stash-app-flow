@@ -4,7 +4,7 @@
 
 ## 安装与连接
 
-**[下载 v1.2.1 arm64-v8a APK](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.1/stash-flow-v1.2.1-arm64-v8a.apk)** · **[下载 v1.2.1 armeabi-v7a APK](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.1/stash-flow-v1.2.1-armeabi-v7a.apk)** · [SHA-256 校验文件](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.1/stash-flow-v1.2.1-SHA256SUMS.txt) · [发布页](https://github.com/Sakurabluer/stash-app-flow/releases/tag/v1.2.1) · [更新记录](CHANGELOG.md)
+**[下载 v1.2.2 arm64-v8a APK](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.2/stash-flow-v1.2.2-arm64-v8a.apk)** · **[下载 v1.2.2 armeabi-v7a APK](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.2/stash-flow-v1.2.2-armeabi-v7a.apk)** · [SHA-256 校验文件](https://github.com/Sakurabluer/stash-app-flow/releases/download/v1.2.2/stash-flow-v1.2.2-SHA256SUMS.txt) · [发布页](https://github.com/Sakurabluer/stash-app-flow/releases/tag/v1.2.2) · [更新记录](CHANGELOG.md)
 
 - 需要 Android 8.0 及以上，按设备架构选择 `arm64-v8a` 或 `armeabi-v7a` 安装包。旧正式版可按相同架构覆盖升级，保留连接与收藏。
 - 首次打开时填写自己的 Stash Server 地址和 API Key。支持切换服务器，密钥和本地收藏按服务器隔离。
