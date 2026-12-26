@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/server/server_session.dart';
 import '../../shared/providers.dart';
-import '../../shared/widgets/image_widgets.dart';
+import '../../shared/widgets/zoomable_image_viewport.dart';
 import 'directory_images.dart';
 import 'directory_index.dart';
 import 'directory_providers.dart';
@@ -37,11 +37,36 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
   bool _syncPage = false;
   bool _syncScheduled = false;
   bool _jumping = false;
+  bool _pageZoomed = false;
+  bool _pageMultiTouch = false;
+  String? _visibleId;
+  final Map<String, int> _resetTokens = <String, int>{};
+
+  bool get _pageLocked => _pageZoomed || _pageMultiTouch;
+
+  int _resetTokenFor(String id) => _resetTokens[id] ?? 0;
+
+  void _resetZoomFor(String? id) {
+    if (id == null) return;
+    _resetTokens[id] = _resetTokenFor(id) + 1;
+  }
+
+  void _setZoomState(String id, {bool? zoomed, bool? multiTouch}) {
+    if (!mounted || id != _visibleId) return;
+    final nextZoomed = zoomed ?? _pageZoomed;
+    final nextMultiTouch = multiTouch ?? _pageMultiTouch;
+    if (nextZoomed == _pageZoomed && nextMultiTouch == _pageMultiTouch) return;
+    setState(() {
+      _pageZoomed = nextZoomed;
+      _pageMultiTouch = nextMultiTouch;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _currentId = widget.initialId;
+    _visibleId = widget.initialId;
     _serverId = ref.read(activeServerSessionProvider)?.id;
   }
 
@@ -65,6 +90,16 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
     if (!mounted) return;
     final data = ref.read(directoryImagesProvider(widget.query)).asData?.value;
     if (data == null || next < 0 || next >= data.items.length) return;
+    final fromId = _position >= 0 && _position < data.items.length
+        ? data.items[_position].id
+        : null;
+    if (fromId != null) {
+      setState(() {
+        _resetZoomFor(fromId);
+        _pageZoomed = false;
+        _pageMultiTouch = false;
+      });
+    }
     await _pages!.animateToPage(
       next,
       duration: const Duration(milliseconds: 180),
@@ -292,6 +327,13 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
       });
     }
     final current = data.items[_position.clamp(0, data.items.length - 1)];
+    if (_visibleId != current.id) {
+      final previous = _visibleId;
+      _visibleId = current.id;
+      _pageZoomed = false;
+      _pageMultiTouch = false;
+      if (previous != null) _resetZoomFor(previous);
+    }
     final hidden = ref.watch(directoryProvider.select((s) => s.hidden));
     final source = current.filePaths
         .where(
@@ -319,11 +361,20 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
       ),
       body: PageView.builder(
         controller: _pages,
+        physics: _pageLocked ? const NeverScrollableScrollPhysics() : null,
         itemCount: data.items.length + (data.hasMore ? 1 : 0),
         onPageChanged: (index) {
           if (_jumping) return;
+          final fromId = _visibleId;
+          final nextId = index < data.items.length
+              ? data.items[index].id
+              : null;
           setState(() {
             _position = index;
+            _visibleId = nextId;
+            _pageZoomed = false;
+            _pageMultiTouch = false;
+            if (fromId != null && fromId != nextId) _resetZoomFor(fromId);
             // Keep the target ID while a post-refresh restore is loading more
             // pages, or while a temporary failure is waiting to be retried.
             if (!_restoring && !restoringTarget && index < data.items.length) {
@@ -348,17 +399,16 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
             );
           }
           final image = data.items[index];
-          return Center(
-            child: InteractiveViewer(
-              key: ValueKey(image.id),
-              minScale: 1,
-              maxScale: 5,
-              child: AuthenticatedImage(
-                url: image.imageUrl.isEmpty
-                    ? image.thumbnailUrl
-                    : image.imageUrl,
-              ),
-            ),
+          final url = image.imageUrl.isEmpty
+              ? image.thumbnailUrl
+              : image.imageUrl;
+          return ZoomableImageViewport(
+            viewerKey: ValueKey(image.id),
+            url: url,
+            resetToken: _resetTokenFor(image.id),
+            onZoomChanged: (zoomed) => _setZoomState(image.id, zoomed: zoomed),
+            onMultiTouchChanged: (multiTouch) =>
+                _setZoomState(image.id, multiTouch: multiTouch),
           );
         },
       ),

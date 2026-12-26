@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme.dart';
 import '../models/tag_media.dart';
 import 'stash_network_image.dart';
+import 'zoomable_image_viewport.dart';
 
 class AuthenticatedImage extends ConsumerWidget {
   const AuthenticatedImage({
@@ -99,14 +100,8 @@ class SingleImageViewer extends StatelessWidget {
     appBar: AppBar(
       title: Text(image.title, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
-    body: Center(
-      child: InteractiveViewer(
-        minScale: 1,
-        maxScale: 5,
-        child: AuthenticatedImage(
-          url: image.imageUrl.isEmpty ? image.thumbnailUrl : image.imageUrl,
-        ),
-      ),
+    body: ZoomableImageViewport(
+      url: image.imageUrl.isEmpty ? image.thumbnailUrl : image.imageUrl,
     ),
   );
 }
