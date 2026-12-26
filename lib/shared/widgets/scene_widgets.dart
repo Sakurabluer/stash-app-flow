@@ -60,7 +60,7 @@ class SceneImage extends ConsumerWidget {
   }
 }
 
-class SceneCard extends ConsumerWidget {
+class SceneCard extends StatelessWidget {
   const SceneCard({
     super.key,
     required this.scene,
@@ -77,10 +77,7 @@ class SceneCard extends ConsumerWidget {
   final String? displayTitle;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final favorites =
-        ref.watch(favoritesProvider).asData?.value ?? const <String>{};
-    final favorite = favorites.contains(scene.id);
+  Widget build(BuildContext context) {
     return SizedBox(
       width: width,
       child: InkWell(
@@ -105,30 +102,7 @@ class SceneCard extends ConsumerWidget {
                     Positioned(
                       top: 2,
                       right: 2,
-                      child: IconButton(
-                        tooltip: favorite ? '取消收藏' : '收藏',
-                        onPressed: () async {
-                          final notifier = ref.read(favoritesProvider.notifier);
-                          await notifier.toggle(scene.id);
-                          if (notifier.saveFailed &&
-                              context.mounted &&
-                              notifier.lastError != null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('收藏保存失败，已恢复：${notifier.lastError}')),
-                            );
-                          }
-                        },
-                        icon: Icon(
-                          favorite
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: favorite ? StashColors.danger : Colors.white,
-                        ),
-                        style: IconButton.styleFrom(
-                          backgroundColor: const Color(0x88090B0A),
-                          minimumSize: const Size.square(34),
-                        ),
-                      ),
+                      child: _FavoriteButton(sceneId: scene.id),
                     ),
                     if (showProgress && scene.progress > 0)
                       Positioned(
@@ -160,6 +134,43 @@ class SceneCard extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _FavoriteButton extends ConsumerWidget {
+  const _FavoriteButton({required this.sceneId});
+
+  final String sceneId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final favorite = ref.watch(
+      favoritesProvider.select(
+        (value) => value.asData?.value.contains(sceneId) ?? false,
+      ),
+    );
+    return IconButton(
+      tooltip: favorite ? '取消收藏' : '收藏',
+      onPressed: () async {
+        final notifier = ref.read(favoritesProvider.notifier);
+        await notifier.toggle(sceneId);
+        if (notifier.saveFailed &&
+            context.mounted &&
+            notifier.lastError != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('收藏保存失败，已恢复：${notifier.lastError}')),
+          );
+        }
+      },
+      icon: Icon(
+        favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        color: favorite ? StashColors.danger : Colors.white,
+      ),
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0x88090B0A),
+        minimumSize: const Size.square(34),
       ),
     );
   }
@@ -217,6 +228,38 @@ class SceneGrid extends StatelessWidget {
             crossAxisSpacing: 11,
             mainAxisSpacing: 19,
             mainAxisExtent: sceneCardExtent(constraints, context),
+          ),
+          itemCount: scenes.length,
+          itemBuilder: (_, index) =>
+              SceneCard(scene: scenes[index], index: index),
+        );
+      },
+    );
+  }
+}
+
+/// Lazily built sliver grid of [SceneCard]s for use inside a [CustomScrollView].
+/// The caller is responsible for outer padding via [SliverPadding].
+class SceneSliverGrid extends StatelessWidget {
+  const SceneSliverGrid({super.key, required this.scenes});
+
+  final List<Scene> scenes;
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.crossAxisExtent;
+        return SliverGrid.builder(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: sceneGridColumns(width),
+            crossAxisSpacing: 11,
+            mainAxisSpacing: 19,
+            mainAxisExtent: sceneCardExtent(
+              BoxConstraints(maxWidth: width),
+              context,
+              horizontalPadding: 0,
+            ),
           ),
           itemCount: scenes.length,
           itemBuilder: (_, index) =>

@@ -86,6 +86,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               data: (page) => page == null
                   ? _SearchPrompt(onSelected: _useQuery)
                   : _SearchResults(
+                      key: ValueKey(_query),
                       query: _query,
                       page: page,
                       onLoadMore: () => ref
@@ -102,6 +103,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
 class _SearchResults extends StatefulWidget {
   const _SearchResults({
+    super.key,
     required this.query,
     required this.page,
     required this.onLoadMore,
@@ -159,13 +161,9 @@ class _SearchResultsState extends State<_SearchResults> {
             ),
           ),
         ),
-        SliverToBoxAdapter(
-          child: SceneGrid(
-            scenes: page.items,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-          ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+          sliver: SceneSliverGrid(scenes: page.items),
         ),
         if (page.loadingMore)
           const SliverToBoxAdapter(
