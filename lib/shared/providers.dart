@@ -167,6 +167,27 @@ final tagsProvider = FutureProvider<List<MediaTag>>((ref) async {
   return api.findTags();
 });
 
+enum LibraryFilter { all, unwatched, ultraHd, long }
+
+Map<String, dynamic>? librarySceneFilter(LibraryFilter filter) {
+  switch (filter) {
+    case LibraryFilter.all:
+      return null;
+    case LibraryFilter.unwatched:
+      return {
+        'play_count': {'value': 0, 'modifier': 'EQUALS'},
+      };
+    case LibraryFilter.ultraHd:
+      return {
+        'resolution': {'value': 'QUAD_HD', 'modifier': 'GREATER_THAN'},
+      };
+    case LibraryFilter.long:
+      return {
+        'duration': {'value': 3599, 'modifier': 'GREATER_THAN'},
+      };
+  }
+}
+
 class LibraryState {
   const LibraryState({
     required this.items,
@@ -175,6 +196,7 @@ class LibraryState {
     required this.isLoadingMore,
     required this.sort,
     required this.direction,
+    this.filter = LibraryFilter.all,
     this.loadMoreError,
   });
 
@@ -184,6 +206,7 @@ class LibraryState {
   final bool isLoadingMore;
   final String sort;
   final String direction;
+  final LibraryFilter filter;
   final String? loadMoreError;
 
   bool get hasMore => items.length < total;
@@ -195,6 +218,7 @@ class LibraryState {
     bool? isLoadingMore,
     String? sort,
     String? direction,
+    LibraryFilter? filter,
     String? loadMoreError,
     bool clearLoadMoreError = false,
   }) => LibraryState(
@@ -204,6 +228,7 @@ class LibraryState {
     isLoadingMore: isLoadingMore ?? this.isLoadingMore,
     sort: sort ?? this.sort,
     direction: direction ?? this.direction,
+    filter: filter ?? this.filter,
     loadMoreError: clearLoadMoreError
         ? null
         : loadMoreError ?? this.loadMoreError,
@@ -223,6 +248,9 @@ class LibraryController extends AsyncNotifier<LibraryState> {
   String? _serverId;
   bool _busy = false;
   AsyncValue<LibraryState>? _activeState;
+  String _sort = _defaultSort;
+  String _direction = _defaultDirection;
+  LibraryFilter _filter = LibraryFilter.all;
 
   @override
   Future<LibraryState> build() async {
@@ -230,6 +258,9 @@ class LibraryController extends AsyncNotifier<LibraryState> {
     _serverId = ref.watch(activeServerSessionProvider)?.id;
     final generation = ++_generation;
     _busy = false;
+    _sort = _defaultSort;
+    _direction = _defaultDirection;
+    _filter = LibraryFilter.all;
     ref.onDispose(() => _generation++);
     if (api == null) {
       return const LibraryState(
@@ -239,6 +270,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
         isLoadingMore: false,
         sort: _defaultSort,
         direction: _defaultDirection,
+        filter: LibraryFilter.all,
       );
     }
     try {
@@ -271,6 +303,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
               isLoadingMore: false,
               sort: _defaultSort,
               direction: _defaultDirection,
+              filter: LibraryFilter.all,
             );
       }
       final initial = LibraryState(
@@ -280,6 +313,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
         isLoadingMore: false,
         sort: _defaultSort,
         direction: _defaultDirection,
+        filter: LibraryFilter.all,
       );
       _activeState = AsyncData(initial);
       return initial;
@@ -294,15 +328,36 @@ class LibraryController extends AsyncNotifier<LibraryState> {
           isLoadingMore: false,
           sort: _defaultSort,
           direction: _defaultDirection,
+          filter: LibraryFilter.all,
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
 
-  Future<void> changeSort(String sort, String direction) async {
+  Future<void> changeSort(
+    String sort,
+    String direction, {
+    LibraryFilter? filter,
+  }) => _reload(sort, direction, filter ?? _filter);
+
+  Future<void> changeFilter(LibraryFilter filter) {
+    if (filter == _filter && state.asData?.value != null) {
+      return Future<void>.value();
+    }
+    return _reload(_sort, _direction, filter);
+  }
+
+  Future<void> _reload(
+    String sort,
+    String direction,
+    LibraryFilter filter,
+  ) async {
     final api = ref.read(stashApiProvider);
     if (api == null) return;
+    _sort = sort;
+    _direction = direction;
+    _filter = filter;
     final generation = ++_generation;
     final serverId = _serverId;
     _busy = true;
@@ -313,6 +368,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
         perPage: _pageSize,
         sort: sort,
         direction: direction,
+        sceneFilter: librarySceneFilter(filter),
       );
       if (generation != _generation || serverId != _serverId) return;
       final next = AsyncData(
@@ -323,6 +379,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
           isLoadingMore: false,
           sort: sort,
           direction: direction,
+          filter: filter,
         ),
       );
       _activeState = next;
@@ -339,9 +396,10 @@ class LibraryController extends AsyncNotifier<LibraryState> {
 
   Future<void> refresh() async {
     final current = state.asData?.value;
-    await changeSort(
-      current?.sort ?? _defaultSort,
-      current?.direction ?? _defaultDirection,
+    await _reload(
+      current?.sort ?? _sort,
+      current?.direction ?? _direction,
+      current?.filter ?? _filter,
     );
   }
 
@@ -367,6 +425,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
     final nextPage = current.page + 1;
     final sort = current.sort;
     final direction = current.direction;
+    final filter = current.filter;
     state = AsyncData(
       current.copyWith(isLoadingMore: true, clearLoadMoreError: true),
     );
@@ -376,6 +435,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
         perPage: _pageSize,
         sort: sort,
         direction: direction,
+        sceneFilter: librarySceneFilter(filter),
       );
       if (generation != _generation || serverId != _serverId) return;
       final latest = state.asData?.value;

@@ -3,12 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
-import '../../shared/models/scene.dart';
 import '../../shared/providers.dart';
 import '../../shared/widgets/scene_widgets.dart';
 import '../scanning/scan_widgets.dart';
-
-enum _LibraryFilter { all, unwatched, ultraHd, long }
 
 class _SceneSort {
   const _SceneSort(this.field, this.label, this.defaultDirection);
@@ -60,7 +57,6 @@ class LibraryScreen extends ConsumerStatefulWidget {
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   final _scrollController = ScrollController();
-  _LibraryFilter _filter = _LibraryFilter.all;
 
   @override
   void initState() {
@@ -80,26 +76,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     super.dispose();
   }
 
-  List<Scene> _filtered(List<Scene> scenes) => switch (_filter) {
-    _LibraryFilter.all => scenes,
-    _LibraryFilter.unwatched =>
-      scenes.where((scene) => scene.playCount == 0).toList(),
-    _LibraryFilter.ultraHd =>
-      scenes.where((scene) => scene.qualityLabel == '4K').toList(),
-    _LibraryFilter.long =>
-      scenes
-          .where(
-            (scene) =>
-                scene.durationSeconds >= const Duration(hours: 1).inSeconds,
-          )
-          .toList(),
-  };
-
-  String _filterLabel(_LibraryFilter filter) => switch (filter) {
-    _LibraryFilter.all => '不限',
-    _LibraryFilter.unwatched => '未观看',
-    _LibraryFilter.ultraHd => '4K',
-    _LibraryFilter.long => '长片',
+  String _filterLabel(LibraryFilter filter) => switch (filter) {
+    LibraryFilter.all => '不限',
+    LibraryFilter.unwatched => '未观看',
+    LibraryFilter.ultraHd => '4K',
+    LibraryFilter.long => '长片',
   };
 
   _SceneSort _sortFor(String field) => _sceneSorts.firstWhere(
@@ -130,7 +111,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           message: error.toString(),
         ),
         data: (data) {
-          final scenes = _filtered(data.items);
+          final scenes = data.items;
           final selectedSort = _sortFor(data.sort);
           final directionLabel = data.direction == 'ASC' ? '升序' : '降序';
           return RefreshIndicator(
@@ -144,12 +125,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   pinned: true,
                   delegate: _LibraryToolbarDelegate(
                     child: _LibraryMenu(
-                      filter: _filter,
+                      filter: data.filter,
                       sort: selectedSort,
                       direction: data.direction,
                       filterLabel: _filterLabel,
-                      onFilterSelected: (filter) =>
-                          setState(() => _filter = filter),
+                      onFilterSelected: (filter) => ref
+                          .read(libraryProvider.notifier)
+                          .changeFilter(filter),
                       onSortSelected: (sort) => ref
                           .read(libraryProvider.notifier)
                           .changeSort(sort.field, sort.defaultDirection),
@@ -294,11 +276,11 @@ class _LibraryMenu extends StatefulWidget {
     required this.onDirectionSelected,
   });
 
-  final _LibraryFilter filter;
+  final LibraryFilter filter;
   final _SceneSort sort;
   final String direction;
-  final String Function(_LibraryFilter) filterLabel;
-  final ValueChanged<_LibraryFilter> onFilterSelected;
+  final String Function(LibraryFilter) filterLabel;
+  final ValueChanged<LibraryFilter> onFilterSelected;
   final ValueChanged<_SceneSort> onSortSelected;
   final ValueChanged<String> onDirectionSelected;
 
@@ -329,7 +311,7 @@ class _LibraryMenuState extends State<_LibraryMenu> {
       menuChildren: [
         SubmenuButton(
           menuChildren: [
-            for (final value in _LibraryFilter.values)
+            for (final value in LibraryFilter.values)
               MenuItemButton(
                 leadingIcon: Icon(
                   widget.filter == value
