@@ -44,6 +44,7 @@ class _FakeApi extends StashApiClient {
   final calls = <_ApiCall>[];
   int total = 0;
   String? failQuery;
+  int pageSize = 30;
 
   @override
   Future<ScenePage> findScenes({
@@ -59,13 +60,13 @@ class _FakeApi extends StashApiClient {
     if (failQuery != null && query == failQuery) {
       throw const StashApiException('模拟请求失败');
     }
-    final start = (page - 1) * perPage;
-    final remaining = total - start;
+    final start = (page - 1) * pageSize;
+    final remaining = total - (page - 1) * pageSize;
     final count = remaining <= 0
         ? 0
-        : remaining < perPage
+        : remaining < pageSize
         ? remaining
-        : perPage;
+        : pageSize;
     return ScenePage(items: _scenes(start, count), total: total);
   }
 }
@@ -346,6 +347,39 @@ void main() {
         findsOneWidget,
       );
       expect(rebuiltWidgets.whereType<SceneCard>(), isEmpty);
+    });
+
+    testWidgets('item 41 is reachable across pages with stable order', (
+      tester,
+    ) async {
+      await pumpSearch(tester);
+      api.total = 120;
+      await typeQuery(tester, 'alpha');
+      expect(api.calls.map((c) => c.page).toList(), [1]);
+
+      final scrollable = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump();
+      expect(api.calls.map((c) => c.page).toList(), [1, 2]);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SearchScreen)),
+      );
+      await container.read(searchControllerProvider('alpha').notifier).loadMore();
+      await tester.pump();
+      final state = container
+          .read(searchControllerProvider('alpha'))
+          .requireValue!;
+      expect(state.page, 3);
+      expect(state.items.length, 90);
+      expect(state.items.map((s) => s.id).take(45), [
+        for (var i = 0; i < 45; i++) '$i',
+      ]);
+      expect(api.calls.map((c) => c.page).toList(), [1, 2, 3]);
+      expect(api.calls.every((c) => c.query == 'alpha'), isTrue);
     });
 
     testWidgets('clearing during debounce produces no request', (tester) async {

@@ -597,6 +597,7 @@ class ScanController extends Notifier<ScanState> {
     ref.invalidate(featuredSceneProvider);
     ref.invalidate(sceneProvider);
     ref.invalidate(tagsProvider);
+    ref.invalidate(searchControllerProvider);
     ref.invalidate(favoriteScenesProvider);
     final directories = ref.read(directoryProvider.notifier);
     await Future.wait([

@@ -48,6 +48,11 @@ class _Scan extends ScanController {
   ScanState build() => const ScanState();
 }
 
+class _FavoriteScenes extends FavoriteScenesController {
+  @override
+  Future<FavoriteScenesState> build() async => const FavoriteScenesState();
+}
+
 class _Library extends LibraryController {
   @override
   Future<LibraryState> build() async => const LibraryState(
@@ -115,7 +120,7 @@ void main() {
           ),
           featuredSceneProvider.overrideWith((ref) async => null),
           libraryProvider.overrideWith(_Library.new),
-          favoriteScenesProvider.overrideWith((ref) async => const <Scene>[]),
+          favoriteScenesProvider.overrideWith(_FavoriteScenes.new),
           tagsProvider.overrideWith((ref) async => const []),
         ],
         child: const StashApp(),

@@ -293,7 +293,7 @@ void main() {
         ),
         featuredSceneProvider.overrideWith((ref) async => null),
         tagsProvider.overrideWith((ref) async => const []),
-        favoriteScenesProvider.overrideWith((ref) async => const <Scene>[]),
+        favoriteScenesProvider.overrideWith(_EmptyFavoriteScenes.new),
         favoritesProvider.overrideWith(_EmptyFavorites.new),
       ],
     );
@@ -1212,4 +1212,9 @@ void main() {
 class _EmptyFavorites extends FavoritesController {
   @override
   Future<Set<String>> build() async => const <String>{};
+}
+
+class _EmptyFavoriteScenes extends FavoriteScenesController {
+  @override
+  Future<FavoriteScenesState> build() async => const FavoriteScenesState();
 }

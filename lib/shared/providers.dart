@@ -72,17 +72,6 @@ final sceneProvider = FutureProvider.family<Scene?, String>((ref, id) async {
   return ref.watch(stashApiProvider)?.findScene(id);
 });
 
-final searchScenesProvider = FutureProvider.family<ScenePage, String>((
-  ref,
-  query,
-) async {
-  final api = ref.watch(stashApiProvider);
-  if (api == null || query.trim().isEmpty) {
-    return const ScenePage(items: [], total: 0);
-  }
-  return api.findScenes(perPage: 40, query: query);
-});
-
 class SearchState {
   const SearchState({
     required this.items,
@@ -652,39 +641,254 @@ class FavoritesController extends AsyncNotifier<Set<String>> {
   static String _key(String serverId) => 'favorite_scene_ids_$serverId';
 }
 
-final favoriteScenesPartialErrorProvider = StateProvider<String?>((ref) => null);
+class FavoriteScenesState {
+  const FavoriteScenesState({
+    this.items = const <Scene>[],
+    this.pendingIds = const <String>[],
+    this.totalIds = 0,
+    this.loadingMore = false,
+    this.loadMoreError,
+  });
 
-final favoriteScenesProvider = FutureProvider<List<Scene>>((ref) async {
-  final ids = await ref.watch(favoritesProvider.future);
-  final api = ref.watch(stashApiProvider);
-  if (api == null || ids.isEmpty) return const [];
-  final limited = ids.take(50).toList(growable: false);
-  final scenes = <Scene>[];
-  var partialError = false;
-  for (var i = 0; i < limited.length; i += 30) {
-    final end = (i + 30) < limited.length ? i + 30 : limited.length;
-    try {
-      scenes.addAll(await api.scenesByIds(limited.sublist(i, end)));
-    } catch (error) {
-      if (i == 0) {
-        try {
-          ref.read(favoriteScenesPartialErrorProvider.notifier).state = null;
-        } catch (_) {}
-        rethrow;
+  final List<Scene> items;
+  // 尚未成功请求详情的收藏 ID，保持收藏集合中的原始顺序。
+  final List<String> pendingIds;
+  // 当前收藏集合的 ID 总数，包含已加载、待加载与已删除项。
+  final int totalIds;
+  final bool loadingMore;
+  final String? loadMoreError;
+
+  bool get hasMore => pendingIds.isNotEmpty;
+
+  FavoriteScenesState copyWith({
+    List<Scene>? items,
+    List<String>? pendingIds,
+    int? totalIds,
+    bool? loadingMore,
+    String? loadMoreError,
+    bool clearLoadMoreError = false,
+  }) => FavoriteScenesState(
+    items: items ?? this.items,
+    pendingIds: pendingIds ?? this.pendingIds,
+    totalIds: totalIds ?? this.totalIds,
+    loadingMore: loadingMore ?? this.loadingMore,
+    loadMoreError: clearLoadMoreError
+        ? null
+        : loadMoreError ?? this.loadMoreError,
+  );
+}
+
+final favoriteScenesProvider =
+    AsyncNotifierProvider<FavoriteScenesController, FavoriteScenesState>(
+      FavoriteScenesController.new,
+    );
+
+class FavoriteScenesController extends AsyncNotifier<FavoriteScenesState> {
+  static const _batchSize = 30;
+  static const _empty = FavoriteScenesState();
+
+  int _generation = 0;
+  String? _serverId;
+  Set<String>? _lastFavoriteIds;
+  final Map<String, Scene> _loadedById = <String, Scene>{};
+  final Set<String> _missingIds = <String>{};
+
+  bool _sameIds(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.every(b.contains);
+
+  @override
+  Future<FavoriteScenesState> build() async {
+    final api = ref.watch(stashApiProvider);
+    final serverId = ref.watch(activeServerSessionProvider)?.id;
+    final generation = ++_generation;
+    ref.onDispose(() => _generation++);
+
+    if (serverId != _serverId) {
+      _serverId = serverId;
+      _lastFavoriteIds = null;
+      _loadedById.clear();
+      _missingIds.clear();
+    }
+
+    final ids = await ref.watch(favoritesProvider.future);
+    if (generation != _generation) return _empty;
+
+    final favoriteIds = ids.toList(growable: false);
+    final previousIds = _lastFavoriteIds;
+    final changed = previousIds == null || !_sameIds(previousIds, ids);
+    if (changed) {
+      // 取消收藏的场景立即从列表消失；重新收藏时再请求详情。
+      _loadedById.removeWhere((id, _) => !ids.contains(id));
+      _missingIds.removeWhere((id) => !ids.contains(id));
+    }
+
+    if (api == null || favoriteIds.isEmpty) {
+      _loadedById.clear();
+      _missingIds.clear();
+      _lastFavoriteIds = ids;
+      return _empty;
+    }
+
+    if (!changed && _loadedById.isNotEmpty) {
+      // 收藏集合未变时的重建（如扫描后刷新）：重新拉取已加载详情，
+      // 保持已加载窗口与待加载顺序。
+      final loadedIds = favoriteIds
+          .where(_loadedById.containsKey)
+          .toList(growable: false);
+      for (var i = 0; i < loadedIds.length; i += _batchSize) {
+        final end = i + _batchSize < loadedIds.length
+            ? i + _batchSize
+            : loadedIds.length;
+        final batch = loadedIds.sublist(i, end);
+        final scenes = await api.scenesByIds(batch);
+        if (generation != _generation) return _empty;
+        _indexBatch(batch, scenes);
       }
-      partialError = true;
-      try {
-        ref.read(favoriteScenesPartialErrorProvider.notifier).state =
-            '部分收藏详情加载失败：$error';
-      } catch (_) {}
-      // Keep already loaded batches; the rest can be retried by refreshing.
-      break;
+      _lastFavoriteIds = ids;
+      return _stateFor(favoriteIds);
+    }
+
+    final Iterable<String> candidates;
+    if (changed && previousIds != null) {
+      // 收藏变化时只为新增收藏请求详情，原有待加载批次留给 loadMore。
+      candidates = favoriteIds.where(
+        (id) =>
+            !previousIds.contains(id) &&
+            !_loadedById.containsKey(id) &&
+            !_missingIds.contains(id),
+      );
+    } else {
+      candidates = favoriteIds.where(
+        (id) => !_loadedById.containsKey(id) && !_missingIds.contains(id),
+      );
+    }
+    final batch = candidates.take(_batchSize).toList(growable: false);
+    if (batch.isEmpty) {
+      _lastFavoriteIds = ids;
+      return _stateFor(favoriteIds);
+    }
+    final incremental = changed && previousIds != null;
+    try {
+      final scenes = await api.scenesByIds(batch);
+      if (generation != _generation) return _empty;
+      _indexBatch(batch, scenes);
+      _lastFavoriteIds = ids;
+      return _stateFor(favoriteIds);
+    } catch (error) {
+      if (generation != _generation) return _empty;
+      if (!incremental) rethrow;
+      // 收藏变化时新增批次的请求失败：保留已加载内容，新 ID 留在 pending。
+      return _stateFor(
+        favoriteIds,
+        loadMoreError: '部分收藏详情加载失败：$error',
+      );
     }
   }
-  if (!partialError) {
-    try {
-      ref.read(favoriteScenesPartialErrorProvider.notifier).state = null;
-    } catch (_) {}
+
+  // 记录一批请求结果；服务端过滤掉的已删除场景不会再次进入 pending。
+  Map<String, Scene> _indexBatch(List<String> ids, List<Scene> scenes) {
+    final byId = {for (final scene in scenes) scene.id: scene};
+    for (final id in ids) {
+      final scene = byId[id];
+      if (scene != null) {
+        _loadedById[id] = scene;
+        _missingIds.remove(id);
+      } else {
+        _loadedById.remove(id);
+        _missingIds.add(id);
+      }
+    }
+    return byId;
   }
-  return scenes;
-});
+
+  FavoriteScenesState _stateFor(
+    List<String> favoriteIds, {
+    String? loadMoreError,
+  }) {
+    final items = <Scene>[];
+    final pending = <String>[];
+    for (final id in favoriteIds) {
+      final scene = _loadedById[id];
+      if (scene != null) {
+        items.add(scene);
+      } else if (!_missingIds.contains(id)) {
+        pending.add(id);
+      }
+    }
+    return FavoriteScenesState(
+      items: items,
+      pendingIds: pending,
+      totalIds: favoriteIds.length,
+      loadMoreError: loadMoreError,
+    );
+  }
+
+  Future<void> retryLoadMore() async {
+    final asyncState = state;
+    final current = asyncState.asData?.value;
+    if (asyncState.isLoading ||
+        current == null ||
+        current.loadMoreError == null) {
+      return;
+    }
+    state = AsyncData(current.copyWith(clearLoadMoreError: true));
+    await loadMore();
+  }
+
+  Future<void> loadMore() async {
+    final asyncState = state;
+    final current = asyncState.asData?.value;
+    final api = ref.read(stashApiProvider);
+    if (asyncState.isLoading ||
+        current == null ||
+        api == null ||
+        current.loadingMore ||
+        !current.hasMore ||
+        current.loadMoreError != null) {
+      return;
+    }
+    final generation = _generation;
+    final serverId = _serverId;
+    final batch = current.pendingIds.take(_batchSize).toList(growable: false);
+    if (batch.isEmpty) return;
+    state = AsyncData(current.copyWith(loadingMore: true));
+    try {
+      final scenes = await api.scenesByIds(batch);
+      if (generation != _generation || serverId != _serverId) return;
+      final latest = state.asData?.value;
+      if (latest == null) return;
+      final byId = _indexBatch(batch, scenes);
+      final batchIds = batch.toSet();
+      final remaining = latest.pendingIds
+          .where((id) => !batchIds.contains(id))
+          .toList(growable: false);
+      final seen = latest.items.map((scene) => scene.id).toSet();
+      final appended = <Scene>[];
+      for (final id in batch) {
+        final scene = byId[id];
+        if (scene != null && seen.add(scene.id)) appended.add(scene);
+      }
+      state = AsyncData(
+        FavoriteScenesState(
+          items: [...latest.items, ...appended],
+          pendingIds: remaining,
+          totalIds: latest.totalIds,
+        ),
+      );
+    } catch (error) {
+      if (generation != _generation || serverId != _serverId) return;
+      final latest = state.asData?.value ?? current;
+      state = AsyncData(
+        latest.copyWith(
+          loadingMore: false,
+          loadMoreError: '部分收藏详情加载失败：$error',
+        ),
+      );
+    }
+  }
+
+  Future<void> retry() async {
+    ref.invalidateSelf();
+    await future;
+  }
+}
