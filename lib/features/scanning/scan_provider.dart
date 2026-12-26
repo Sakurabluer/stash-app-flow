@@ -592,6 +592,7 @@ class ScanController extends Notifier<ScanState> {
   Future<void> refreshMedia() async {
     final generation = _generation;
     ref.invalidate(recentScenesProvider);
+    ref.invalidate(continueWatchingProvider);
     ref.invalidate(recommendedScenesProvider);
     ref.invalidate(featuredSceneProvider);
     ref.invalidate(sceneProvider);

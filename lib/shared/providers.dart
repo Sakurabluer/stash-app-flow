@@ -20,6 +20,41 @@ final recentScenesProvider = FutureProvider<ScenePage>((ref) async {
   return api.findScenes(perPage: 16);
 });
 
+final continueWatchingProvider = FutureProvider<List<Scene>>((ref) async {
+  final api = ref.watch(stashApiProvider);
+  if (api == null) return const [];
+  const pageSize = 20;
+  const maxPages = 3;
+  const maxItems = 10;
+  final result = <Scene>[];
+  final seen = <String>{};
+  var fetched = 0;
+  for (var page = 1; page <= maxPages; page++) {
+    final response = await api.findScenes(
+      page: page,
+      perPage: pageSize,
+      sort: 'last_played_at',
+      direction: 'DESC',
+      sceneFilter: {
+        'resume_time': {'value': 0, 'modifier': 'GREATER_THAN'},
+      },
+    );
+    fetched += response.items.length;
+    for (final scene in response.items) {
+      final progress = scene.progress;
+      if (progress <= 0 || progress >= 1) continue;
+      if (seen.add(scene.id)) result.add(scene);
+      if (result.length >= maxItems) return result;
+    }
+    if (response.items.isEmpty ||
+        fetched >= response.total ||
+        response.items.length < pageSize) {
+      break;
+    }
+  }
+  return result;
+});
+
 final recommendedScenesProvider = FutureProvider<ScenePage>((ref) async {
   final api = ref.watch(stashApiProvider);
   if (api == null) return const ScenePage(items: [], total: 0);

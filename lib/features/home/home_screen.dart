@@ -15,6 +15,7 @@ class HomeScreen extends ConsumerWidget {
     final recent = ref.watch(recentScenesProvider);
     final recommended = ref.watch(recommendedScenesProvider);
     final featured = ref.watch(featuredSceneProvider);
+    final continuing = ref.watch(continueWatchingProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -31,10 +32,20 @@ class HomeScreen extends ConsumerWidget {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
+          Future<List<Scene>> refreshContinuing() async {
+            try {
+              return await ref.refresh(continueWatchingProvider.future);
+            } catch (_) {
+              // “最近未看完”刷新失败不影响首页其他内容。
+              return const <Scene>[];
+            }
+          }
+
           await Future.wait([
             ref.refresh(recentScenesProvider.future),
             ref.refresh(recommendedScenesProvider.future),
             ref.refresh(featuredSceneProvider.future),
+            refreshContinuing(),
           ]);
         },
         child: recent.when(
@@ -60,6 +71,7 @@ class HomeScreen extends ConsumerWidget {
           ),
           data: (page) => _HomeContent(
             scenes: page.items,
+            continuingScenes: continuing.asData?.value ?? const <Scene>[],
             recommendedScenes:
                 recommended.asData?.value.items ?? const <Scene>[],
             featuredScene: featured.asData?.value,
@@ -73,11 +85,13 @@ class HomeScreen extends ConsumerWidget {
 class _HomeContent extends StatelessWidget {
   const _HomeContent({
     required this.scenes,
+    required this.continuingScenes,
     required this.recommendedScenes,
     required this.featuredScene,
   });
 
   final List<Scene> scenes;
+  final List<Scene> continuingScenes;
   final List<Scene> recommendedScenes;
   final Scene? featuredScene;
 
@@ -98,19 +112,15 @@ class _HomeContent extends StatelessWidget {
       );
     }
     final hero = featuredScene ?? scenes.first;
-    final continuing = scenes
-        .where((scene) => scene.progress > 0)
-        .take(10)
-        .toList();
     return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverToBoxAdapter(child: _Hero(scene: hero)),
-        if (continuing.isNotEmpty)
+        if (continuingScenes.isNotEmpty)
           SliverToBoxAdapter(
             child: _MediaRail(
               title: '最近未看完',
-              scenes: continuing,
+              scenes: continuingScenes,
               showProgress: true,
             ),
           ),
@@ -261,7 +271,11 @@ class _MediaRail extends ConsumerWidget {
                     onPressed: () {
                       ref
                           .read(libraryProvider.notifier)
-                          .changeSort('created_at', 'DESC');
+                          .changeSort(
+                            'created_at',
+                            'DESC',
+                            filter: LibraryFilter.all,
+                          );
                       context.go('/library');
                     },
                     child: const Text('查看全部'),

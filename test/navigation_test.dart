@@ -85,6 +85,9 @@ void main() {
             recommendedScenesProvider.overrideWith(
               (ref) async => const ScenePage(items: [], total: 0),
             ),
+            continueWatchingProvider.overrideWith(
+              (ref) async => const <Scene>[],
+            ),
             featuredSceneProvider.overrideWith((ref) async => null),
             libraryProvider.overrideWith(_Library.new),
           ],

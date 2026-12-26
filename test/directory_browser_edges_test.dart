@@ -288,6 +288,9 @@ void main() {
         recommendedScenesProvider.overrideWith(
           (ref) async => const ScenePage(items: [], total: 0),
         ),
+        continueWatchingProvider.overrideWith(
+          (ref) async => const <Scene>[],
+        ),
         featuredSceneProvider.overrideWith((ref) async => null),
         tagsProvider.overrideWith((ref) async => const []),
         favoriteScenesProvider.overrideWith((ref) async => const <Scene>[]),
