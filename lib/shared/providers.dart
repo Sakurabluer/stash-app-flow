@@ -23,6 +23,8 @@ final recentScenesProvider = FutureProvider<ScenePage>((ref) async {
 final continueWatchingProvider = FutureProvider<List<Scene>>((ref) async {
   final api = ref.watch(stashApiProvider);
   if (api == null) return const [];
+  var cancelled = false;
+  ref.onDispose(() => cancelled = true);
   const pageSize = 20;
   const maxPages = 3;
   const maxItems = 10;
@@ -30,6 +32,7 @@ final continueWatchingProvider = FutureProvider<List<Scene>>((ref) async {
   final seen = <String>{};
   var fetched = 0;
   for (var page = 1; page <= maxPages; page++) {
+    if (cancelled) return const [];
     final response = await api.findScenes(
       page: page,
       perPage: pageSize,
@@ -39,6 +42,7 @@ final continueWatchingProvider = FutureProvider<List<Scene>>((ref) async {
         'resume_time': {'value': 0, 'modifier': 'GREATER_THAN'},
       },
     );
+    if (cancelled) return const [];
     fetched += response.items.length;
     for (final scene in response.items) {
       final progress = scene.progress;
@@ -181,7 +185,11 @@ class SearchController
 
   Future<void> retry() async {
     ref.invalidateSelf();
-    await future;
+    try {
+      await future;
+    } catch (_) {
+      // The error is already exposed through the provider state.
+    }
   }
 }
 
@@ -729,20 +737,33 @@ class FavoriteScenesController extends AsyncNotifier<FavoriteScenesState> {
       return _empty;
     }
 
-    if (!changed && _loadedById.isNotEmpty) {
-      // 收藏集合未变时的重建（如扫描后刷新）：重新拉取已加载详情，
-      // 保持已加载窗口与待加载顺序。
+    if (!changed && (_loadedById.isNotEmpty || _missingIds.isNotEmpty)) {
+      // 收藏集合未变时的重建（如扫描后刷新）：重新拉取已加载详情与之前
+      // 缺失的 ID（可能已在服务器恢复），保持已加载窗口与待加载顺序。
+      final previouslyMissing = _missingIds.toList(growable: false);
       final loadedIds = favoriteIds
           .where(_loadedById.containsKey)
           .toList(growable: false);
-      for (var i = 0; i < loadedIds.length; i += _batchSize) {
-        final end = i + _batchSize < loadedIds.length
+      final reloadIds = [...loadedIds, ...previouslyMissing];
+      _missingIds.clear();
+      for (var i = 0; i < reloadIds.length; i += _batchSize) {
+        final end = i + _batchSize < reloadIds.length
             ? i + _batchSize
-            : loadedIds.length;
-        final batch = loadedIds.sublist(i, end);
-        final scenes = await api.scenesByIds(batch);
-        if (generation != _generation) return _empty;
-        _indexBatch(batch, scenes);
+            : reloadIds.length;
+        final batch = reloadIds.sublist(i, end);
+        try {
+          final scenes = await api.scenesByIds(batch);
+          if (generation != _generation) return _empty;
+          _indexBatch(batch, scenes);
+        } catch (error) {
+          if (generation != _generation) return _empty;
+          // 保留已加载批次，把缺失 ID 恢复为缺失，避免变成待加载项。
+          _missingIds.addAll(previouslyMissing);
+          return _stateFor(
+            favoriteIds,
+            loadMoreError: '部分收藏详情加载失败：$error',
+          );
+        }
       }
       _lastFavoriteIds = ids;
       return _stateFor(favoriteIds);
@@ -889,6 +910,10 @@ class FavoriteScenesController extends AsyncNotifier<FavoriteScenesState> {
 
   Future<void> retry() async {
     ref.invalidateSelf();
-    await future;
+    try {
+      await future;
+    } catch (_) {
+      // The error is already exposed through the provider state.
+    }
   }
 }

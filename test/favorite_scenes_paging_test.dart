@@ -262,6 +262,79 @@ void main() {
     expect(api.requests, hasLength(2));
   });
 
+  test('refresh failure keeps loaded batches and reports a partial error', () async {
+    final api = _Api('a');
+    final container = containerFor(api: api, ids: _ids(75).toSet());
+    addTearDown(container.dispose);
+    final sub = container.listen(favoriteScenesProvider, (_, _) {});
+    addTearDown(sub.close);
+    await _flush();
+
+    final controller = container.read(favoriteScenesProvider.notifier);
+    await controller.loadMore();
+    await _flush();
+    expect(
+      container.read(favoriteScenesProvider).requireValue.items,
+      hasLength(60),
+    );
+
+    // The next refresh (scan completed) fails on the second batch.
+    api.failingRequests.add(api.requests.length + 2);
+    container.invalidate(favoriteScenesProvider);
+    await _flush();
+    await _flush();
+    var state = container.read(favoriteScenesProvider).requireValue;
+    expect(state.items.map((s) => s.id), _ids(60));
+    expect(state.loadMoreError, isNotNull);
+    expect(state.pendingIds, _ids(75).skip(60));
+
+    // Retrying reloads the failed refresh batch without losing items.
+    api.failingRequests.clear();
+    container.invalidate(favoriteScenesProvider);
+    await _flush();
+    await _flush();
+    state = container.read(favoriteScenesProvider).requireValue;
+    expect(state.items.map((s) => s.id), _ids(60));
+    expect(state.loadMoreError, isNull);
+  });
+
+  test('favorites whose scenes were all deleted are not shown as empty favorites', () async {
+    final api = _Api('a')..missingIds.add('gone');
+    final container = containerFor(api: api, ids: {'gone'});
+    addTearDown(container.dispose);
+    final sub = container.listen(favoriteScenesProvider, (_, _) {});
+    addTearDown(sub.close);
+    await _flush();
+
+    var state = container.read(favoriteScenesProvider).requireValue;
+    expect(state.items, isEmpty);
+    expect(state.totalIds, 1);
+    expect(state.hasMore, isFalse);
+
+    // When the scene reappears, a refresh picks it up again.
+    api.missingIds.clear();
+    container.invalidate(favoriteScenesProvider);
+    await _flush();
+    await _flush();
+    state = container.read(favoriteScenesProvider).requireValue;
+    expect(state.items.map((s) => s.id), ['gone']);
+  });
+
+  test('retry keeps the error state without throwing when the server stays offline', () async {
+    final api = _Api('a')
+      ..failingRequests.add(1)
+      ..failingRequests.add(2);
+    final container = containerFor(api: api, ids: _ids(10).toSet());
+    addTearDown(container.dispose);
+    final sub = container.listen(favoriteScenesProvider, (_, _) {});
+    addTearDown(sub.close);
+    await _flush();
+
+    await container.read(favoriteScenesProvider.notifier).retry();
+    await _flush();
+    expect(container.read(favoriteScenesProvider).hasError, isTrue);
+  });
+
   testWidgets('favorites screen loads next batch on demand', (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1;

@@ -112,6 +112,13 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
         _scheduleEmptyLoadMore(state);
         return const Center(child: CircularProgressIndicator());
       }
+      if (state.totalIds > 0) {
+        return const EmptyState(
+          icon: Icons.hide_source_rounded,
+          title: '收藏的场景已不存在',
+          message: '本地仍保留收藏记录，但服务器上找不到对应视频。',
+        );
+      }
       return const EmptyState(
         icon: Icons.favorite_border_rounded,
         title: '还没有收藏',

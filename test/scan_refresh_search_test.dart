@@ -15,6 +15,12 @@ class _Api extends StashApiClient {
   final searchQueries = <String?>[];
 
   @override
+  Future<List<ScanJob>> jobQueue() async => const [];
+
+  @override
+  Future<ScanJob?> findJob(String id) async => null;
+
+  @override
   Future<ScenePage> findScenes({
     int page = 1,
     int perPage = 30,

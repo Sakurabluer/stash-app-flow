@@ -105,10 +105,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ),
       body: state.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => EmptyState(
-          icon: Icons.cloud_off_rounded,
-          title: '媒体库加载失败',
-          message: error.toString(),
+        error: (error, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              EmptyState(
+                icon: Icons.cloud_off_rounded,
+                title: '媒体库加载失败',
+                message: error.toString(),
+              ),
+              TextButton(
+                onPressed: () => ref.read(libraryProvider.notifier).refresh(),
+                child: const Text('重试'),
+              ),
+            ],
+          ),
         ),
         data: (data) {
           final scenes = data.items;

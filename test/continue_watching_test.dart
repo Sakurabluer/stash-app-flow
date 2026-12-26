@@ -259,6 +259,48 @@ void main() {
     });
   });
 
+  test('switching servers stops remaining pages from the old server', () async {
+    final apiA = _FakeApi('a');
+    final apiB = _FakeApi('b');
+    final session = StateProvider<ServerSession?>((ref) => _session('a'));
+    final container = ProviderContainer(
+      overrides: [
+        activeServerSessionProvider.overrideWith((ref) => ref.watch(session)),
+        stashApiProvider.overrideWith(
+          (ref) => ref.watch(session)?.id == 'b' ? apiB : apiA,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(continueWatchingProvider, (_, _) {});
+    addTearDown(sub.close);
+    await _flush();
+    final staleFirstPage = apiA.calls.single;
+
+    container.read(session.notifier).state = _session('b');
+    await _flush();
+    expect(apiB.calls, hasLength(1));
+    apiB.calls.single.completer.complete(
+      _page([_scene('b1', duration: 100, resume: 20)]),
+    );
+    await _flush();
+
+    // The old server's first page returns after the switch; the provider must
+    // not request further pages from it.
+    staleFirstPage.completer.complete(
+      _page([
+        for (var i = 0; i < 20; i++)
+          _scene('f$i', duration: 100, resume: 100),
+      ], total: 60),
+    );
+    await _flush();
+    expect(apiA.calls, hasLength(1));
+    expect(
+      container.read(continueWatchingProvider).requireValue.map((s) => s.id),
+      ['b1'],
+    );
+  });
+
   testWidgets('home shows continuing rail from the global provider, not recent scenes', (
     tester,
   ) async {

@@ -365,6 +365,55 @@ void main() {
       SharedPreferences.setMockInitialValues({});
     });
 
+    testWidgets('failed filter change offers a retry that keeps the filter', (
+      tester,
+    ) async {
+      final api = _FakeApi('a');
+      final session = StateProvider<ServerSession?>((ref) => _session('a'));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeServerSessionProvider.overrideWith((ref) => ref.watch(session)),
+            stashApiProvider.overrideWith((ref) => api),
+            scanProvider.overrideWith(_IdleScan.new),
+          ],
+          child: MaterialApp(
+            theme: buildStashTheme(),
+            home: const LibraryScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      api.calls.first.completer.complete(_page(['1'], total: 120));
+      await tester.pump();
+      await tester.pump();
+
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('筛选：不限'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('未观看'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      api.calls.last.completer.completeError(StateError('offline'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('媒体库加载失败'), findsOneWidget);
+
+      await tester.tap(find.text('重试'));
+      await tester.pump();
+      final retryCall = api.calls.last;
+      expect(retryCall.page, 1);
+      expect(retryCall.sceneFilter, librarySceneFilter(LibraryFilter.unwatched));
+      retryCall.completer.complete(_page(['7'], total: 3));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('3 部视频'), findsOneWidget);
+      expect(find.text('未观看 · 添加时间'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('shows server-filtered results and total without local filtering', (
       tester,
     ) async {
