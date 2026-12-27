@@ -5,11 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/server/server_session.dart';
 import '../../shared/models/scene.dart';
 import '../../shared/models/tag_media.dart';
 import '../../shared/providers.dart';
-import '../../shared/widgets/scene_widgets.dart';
 import '../../shared/widgets/image_widgets.dart';
+import '../../shared/widgets/scene_widgets.dart';
+import '../../shared/widgets/zoomable_image_viewport.dart';
+import '../../core/errors.dart';
 
 class TagListScreen extends ConsumerStatefulWidget {
   const TagListScreen({super.key, required this.sceneCategoriesOnly});
@@ -32,93 +35,161 @@ class _TagListScreenState extends ConsumerState<TagListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
     final tags = ref.watch(tagsProvider);
     final title = widget.sceneCategoriesOnly ? '视频标签' : '标签';
     return Scaffold(
-      appBar: AppBar(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-      ),
-      body: tags.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => EmptyState(
-          icon: Icons.cloud_off_rounded,
-          title: '$title加载失败',
-          message: error.toString(),
-        ),
-        data: (values) {
-          final normalizedQuery = _query.trim().toLowerCase();
-          final filtered = values
-              .where((tag) {
-                if (widget.sceneCategoriesOnly && tag.sceneCount == 0) {
-                  return false;
-                }
-                return normalizedQuery.isEmpty ||
-                    tag.name.toLowerCase().contains(normalizedQuery);
-              })
-              .toList(growable: false);
-          return RefreshIndicator(
-            onRefresh: () => ref.refresh(tagsProvider.future),
-            child: ListView.separated(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 28),
-              itemCount: filtered.length + 1,
-              separatorBuilder: (_, index) => index == 0
-                  ? const SizedBox(height: 14)
-                  : const Divider(height: 1),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return TextField(
-                    controller: _searchController,
-                    onChanged: (value) => setState(() => _query = value),
-                    decoration: InputDecoration(
-                      hintText: '搜索$title',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: '清空',
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                    ),
+      appBar: AppBar(title: Text(title)),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchController,
+              builder: (context, value, _) => TextField(
+                controller: _searchController,
+                onChanged: (next) => setState(() => _query = next),
+                decoration: InputDecoration(
+                  hintText: '搜索$title',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: value.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清空',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _query = '');
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: tags.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => EmptyState(
+                icon: Icons.cloud_off_rounded,
+                title: '$title加载失败',
+                message: friendlyError(error),
+              ),
+              data: (values) {
+                final normalizedQuery = _query.trim().toLowerCase();
+                final filtered = values
+                    .where((tag) {
+                      if (widget.sceneCategoriesOnly && tag.sceneCount == 0) {
+                        return false;
+                      }
+                      return normalizedQuery.isEmpty ||
+                          tag.name.toLowerCase().contains(normalizedQuery);
+                    })
+                    .toList(growable: false);
+                if (filtered.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.sell_outlined,
+                    title: normalizedQuery.isEmpty ? '暂无$title' : '没有匹配的标签',
+                    message: normalizedQuery.isEmpty
+                        ? '在 Stash Server 中为媒体添加标签后会显示在这里。'
+                        : '更换关键词后再试。',
                   );
                 }
-                final tag = filtered[index - 1];
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  leading: Icon(
-                    widget.sceneCategoriesOnly
-                        ? Icons.movie_filter_outlined
-                        : Icons.sell_outlined,
-                  ),
-                  title: Text(
-                    tag.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    widget.sceneCategoriesOnly
-                        ? '${tag.sceneCount} 个视频'
-                        : '${tag.sceneCount} 个视频 · ${tag.imageCount} 张图片',
-                    style: const TextStyle(color: StashColors.muted),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push(
-                    '/tags/${tag.id}',
-                    extra: TagBrowseArguments(
-                      tag: tag,
-                      scenesOnly: widget.sceneCategoriesOnly,
-                    ),
+                return RefreshIndicator(
+                  onRefresh: () => ref.refresh(tagsProvider.future),
+                  child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final tag = filtered[index];
+                      return Material(
+                        color: tokens.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(color: tokens.outlineSoft),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => context.push(
+                            '/tags/${tag.id}',
+                            extra: TagBrowseArguments(
+                              tag: tag,
+                              scenesOnly: widget.sceneCategoriesOnly,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 11,
+                            ),
+                            child: Row(
+                              children: [
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: tokens.surfaceMuted,
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  child: SizedBox.square(
+                                    dimension: 36,
+                                    child: Icon(
+                                      widget.sceneCategoriesOnly
+                                          ? Icons.movie_filter_outlined
+                                          : Icons.sell_outlined,
+                                      size: 19,
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        tag.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: tokens.text,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        widget.sceneCategoriesOnly
+                                            ? '${tag.sceneCount} 个视频'
+                                            : '${tag.sceneCount} 个视频 · ${tag.imageCount} 张图片',
+                                        style: TextStyle(
+                                          color: tokens.textTertiary,
+                                          fontSize: 11.5,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                  color: tokens.textTertiary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 );
               },
             ),
-          );
-        },
+          ),
+        ],
       ),
     );
   }
@@ -215,8 +286,7 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
       : _loadImages(reset: true);
 
   Future<void> _loadScenes({bool reset = false, bool force = false}) async {
-    if (_loadingScenes ||
-        (!reset && !force && _scenes.length >= _sceneTotal)) {
+    if (_loadingScenes || (!reset && !force && _scenes.length >= _sceneTotal)) {
       return;
     }
     final api = ref.read(stashApiProvider);
@@ -256,8 +326,7 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
   }
 
   Future<void> _loadImages({bool reset = false, bool force = false}) async {
-    if (_loadingImages ||
-        (!reset && !force && _images.length >= _imageTotal)) {
+    if (_loadingImages || (!reset && !force && _images.length >= _imageTotal)) {
       return;
     }
     final api = ref.read(stashApiProvider);
@@ -296,8 +365,24 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
     }
   }
 
+  void _openImage(StashImage image) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TagImageViewer(
+          tagId: widget.tagId,
+          query: _searchQuery,
+          initialItems: List.of(_images),
+          total: _imageTotal,
+          page: _imagePage,
+          initialId: image.id,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
     final isScenes = _kind == _MediaKind.scenes;
     final loading = isScenes ? _loadingScenes : _loadingImages;
     final error = isScenes ? _sceneError : _imageError;
@@ -308,14 +393,13 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
           widget.tagName,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
       body: Column(
         children: [
           if (!widget.scenesOnly)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
               child: SizedBox(
                 width: double.infinity,
                 child: SegmentedButton<_MediaKind>(
@@ -341,36 +425,52 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
                       _loadImages(reset: true);
                     }
                   },
+                  style: ButtonStyle(
+                    side: const WidgetStatePropertyAll(BorderSide.none),
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.selected)
+                          ? tokens.surface
+                          : Colors.transparent,
+                    ),
+                    foregroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.selected)
+                          ? tokens.primary
+                          : tokens.textSecondary,
+                    ),
+                  ),
                 ),
               ),
             ),
           Padding(
-            padding: EdgeInsets.fromLTRB(14, widget.scenesOnly ? 8 : 0, 14, 10),
-            child: TextField(
-              controller: _searchController,
-              onChanged: _scheduleSearch,
-              onSubmitted: (value) {
-                _searchTimer?.cancel();
-                final next = value.trim();
-                if (next == _searchQuery) return;
-                setState(() => _searchQuery = next);
-                _loadInitial();
-              },
-              decoration: InputDecoration(
-                hintText: isScenes ? '搜索当前标签中的视频' : '搜索当前标签中的图片',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: '清空',
-                        onPressed: () {
-                          _searchTimer?.cancel();
-                          _searchController.clear();
-                          setState(() => _searchQuery = '');
-                          _loadInitial();
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      ),
+            padding: EdgeInsets.fromLTRB(16, widget.scenesOnly ? 2 : 0, 16, 10),
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchController,
+              builder: (context, value, _) => TextField(
+                controller: _searchController,
+                onChanged: _scheduleSearch,
+                onSubmitted: (value) {
+                  _searchTimer?.cancel();
+                  final next = value.trim();
+                  if (next == _searchQuery) return;
+                  setState(() => _searchQuery = next);
+                  _loadInitial();
+                },
+                decoration: InputDecoration(
+                  hintText: isScenes ? '搜索当前标签中的视频' : '搜索当前标签中的图片',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: value.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清空',
+                          onPressed: () {
+                            _searchTimer?.cancel();
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                            _loadInitial();
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                ),
               ),
             ),
           ),
@@ -399,37 +499,54 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
                           sliver: SliverLayoutBuilder(
                             builder: (context, constraints) {
-                              final columns = constraints.crossAxisExtent >= 900
-                                  ? 4
-                                  : constraints.crossAxisExtent >= 600
-                                  ? 3
-                                  : 2;
+                              final width = constraints.crossAxisExtent;
+                              final columns = sceneGridColumns(width);
+                              if (isScenes) {
+                                return SliverGrid.builder(
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: columns,
+                                        crossAxisSpacing: 11,
+                                        mainAxisSpacing: 18,
+                                        mainAxisExtent: sceneCardExtent(
+                                          BoxConstraints(maxWidth: width),
+                                          context,
+                                          horizontalPadding: 0,
+                                        ),
+                                      ),
+                                  itemCount: _scenes.length,
+                                  itemBuilder: (_, index) => SceneCard(
+                                    scene: _scenes[index],
+                                    index: index,
+                                  ),
+                                );
+                              }
+                              final scaler = MediaQuery.textScalerOf(context);
+                              final textHeight =
+                                  8 +
+                                  scaler.scale(13) * 1.5 +
+                                  2 +
+                                  scaler.scale(11) * 1.5 +
+                                  10;
+                              final cellWidth =
+                                  (width - (columns - 1) * 11) / columns;
                               return SliverGrid.builder(
                                 gridDelegate:
                                     SliverGridDelegateWithFixedCrossAxisCount(
                                       crossAxisCount: columns,
                                       crossAxisSpacing: 11,
-                                      mainAxisSpacing: 19,
-                                      mainAxisExtent: sceneCardExtent(
-                                        BoxConstraints(
-                                          maxWidth: constraints.crossAxisExtent,
-                                        ),
-                                        context,
-                                        horizontalPadding: 0,
-                                      ),
+                                      mainAxisSpacing: 18,
+                                      mainAxisExtent:
+                                          cellWidth * 10 / 16 + textHeight,
                                     ),
-                                itemCount: isScenes
-                                    ? _scenes.length
-                                    : _images.length,
-                                itemBuilder: (_, index) => isScenes
-                                    ? SceneCard(
-                                        scene: _scenes[index],
-                                        index: index,
-                                      )
-                                    : StashImageCard(image: _images[index]),
+                                itemCount: _images.length,
+                                itemBuilder: (_, index) => StashImageCard(
+                                  image: _images[index],
+                                  onTap: () => _openImage(_images[index]),
+                                ),
                               );
                             },
                           ),
@@ -463,6 +580,266 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 标签图片查看器：支持左右滑动、缩放锁定与按页继续加载，拥有自己的分页状态。
+class TagImageViewer extends ConsumerStatefulWidget {
+  const TagImageViewer({
+    super.key,
+    required this.tagId,
+    required this.query,
+    required this.initialItems,
+    required this.total,
+    required this.page,
+    required this.initialId,
+  });
+
+  final String tagId;
+  final String query;
+  final List<StashImage> initialItems;
+  final int total;
+  final int page;
+  final String initialId;
+
+  @override
+  ConsumerState<TagImageViewer> createState() => _TagImageViewerState();
+}
+
+class _TagImageViewerState extends ConsumerState<TagImageViewer> {
+  static const _pageSize = 30;
+  PageController? _pages;
+  late List<StashImage> _items;
+  late int _total;
+  late int _page;
+  int _position = 0;
+  bool _loadingMore = false;
+  String? _error;
+  String? _serverId;
+  int _generation = 0;
+  bool _pageZoomed = false;
+  bool _pageMultiTouch = false;
+  String? _visibleId;
+  final Map<String, int> _resetTokens = <String, int>{};
+
+  bool get _pageLocked => _pageZoomed || _pageMultiTouch;
+  bool get _hasMore => _items.length < _total;
+
+  int _resetTokenFor(String id) => _resetTokens[id] ?? 0;
+
+  void _resetZoomFor(String? id) {
+    if (id == null) return;
+    _resetTokens[id] = _resetTokenFor(id) + 1;
+  }
+
+  void _setZoomState(String id, {bool? zoomed, bool? multiTouch}) {
+    if (!mounted || id != _visibleId) return;
+    final nextZoomed = zoomed ?? _pageZoomed;
+    final nextMultiTouch = multiTouch ?? _pageMultiTouch;
+    if (nextZoomed == _pageZoomed && nextMultiTouch == _pageMultiTouch) return;
+    setState(() {
+      _pageZoomed = nextZoomed;
+      _pageMultiTouch = nextMultiTouch;
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List.of(widget.initialItems);
+    _total = widget.total;
+    _page = widget.page;
+    _visibleId = widget.initialId;
+    final index = _items.indexWhere((item) => item.id == widget.initialId);
+    _position = index >= 0 ? index : 0;
+    _pages = PageController(initialPage: _position);
+    _serverId = ref.read(activeServerSessionProvider)?.id;
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _pages?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    final api = ref.read(stashApiProvider);
+    if (api == null) return;
+    final generation = _generation;
+    final serverId = _serverId;
+    setState(() {
+      _loadingMore = true;
+      _error = null;
+    });
+    try {
+      final result = await api.findImages(
+        page: _page + 1,
+        perPage: _pageSize,
+        tagId: widget.tagId,
+        query: widget.query,
+      );
+      if (!mounted ||
+          generation != _generation ||
+          ref.read(activeServerSessionProvider)?.id != serverId) {
+        return;
+      }
+      final seen = _items.map((item) => item.id).toSet();
+      setState(() {
+        _items = [
+          ..._items,
+          ...result.items.where((item) => seen.add(item.id)),
+        ];
+        _total = result.total;
+        _page += 1;
+        _loadingMore = false;
+      });
+    } catch (error) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _loadingMore = false;
+        _error = error.toString();
+      });
+    }
+  }
+
+  Future<void> _move(int delta) async {
+    if (_pages == null) return;
+    final next = _position + delta;
+    if (next >= _items.length && _hasMore) await _loadMore();
+    if (!mounted || _pages == null) return;
+    if (next < 0 || next >= _items.length) return;
+    final fromId = _position >= 0 && _position < _items.length
+        ? _items[_position].id
+        : null;
+    if (fromId != null) {
+      setState(() {
+        _resetZoomFor(fromId);
+        _pageZoomed = false;
+        _pageMultiTouch = false;
+      });
+    }
+    await _pages!.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    if (ref.watch(activeServerSessionProvider)?.id != _serverId) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('图片浏览已结束')),
+        body: const Center(child: Text('服务器已切换，请返回后重新打开图片。')),
+      );
+    }
+    if (_items.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('此范围已没有图片，请返回刷新。')),
+      );
+    }
+    _position = _position.clamp(0, _items.length - 1);
+    final current = _items[_position];
+    if (_visibleId != current.id) {
+      final previous = _visibleId;
+      _visibleId = current.id;
+      _pageZoomed = false;
+      _pageMultiTouch = false;
+      if (previous != null) _resetZoomFor(previous);
+    }
+    final showTail = _hasMore || _error != null || _loadingMore;
+    return Scaffold(
+      backgroundColor: tokens.playerBackground,
+      appBar: AppBar(
+        title: Text(
+          current.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(24),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              '${_position + 1} / $_total',
+              style: TextStyle(
+                color: tokens.onPlayer.withValues(alpha: 0.72),
+                fontSize: 12,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      ),
+      body: PageView.builder(
+        controller: _pages,
+        physics: _pageLocked ? const NeverScrollableScrollPhysics() : null,
+        itemCount: _items.length + (showTail ? 1 : 0),
+        onPageChanged: (index) {
+          if (index >= _items.length) return;
+          final fromId = _visibleId;
+          final nextId = _items[index].id;
+          setState(() {
+            _position = index;
+            _visibleId = nextId;
+            _pageZoomed = false;
+            _pageMultiTouch = false;
+            if (fromId != null && fromId != nextId) _resetZoomFor(fromId);
+          });
+          if (index >= _items.length - 3 && _error == null) _loadMore();
+        },
+        itemBuilder: (_, index) {
+          if (index >= _items.length) {
+            return Center(
+              child: _error != null
+                  ? TextButton(
+                      onPressed: _loadMore,
+                      child: const Text('下一页加载失败，点击重试'),
+                    )
+                  : const CircularProgressIndicator(),
+            );
+          }
+          final image = _items[index];
+          final url = image.imageUrl.isEmpty
+              ? image.thumbnailUrl
+              : image.imageUrl;
+          return ZoomableImageViewport(
+            viewerKey: ValueKey(image.id),
+            url: url,
+            resetToken: _resetTokenFor(image.id),
+            onZoomChanged: (zoomed) => _setZoomState(image.id, zoomed: zoomed),
+            onMultiTouchChanged: (multiTouch) =>
+                _setZoomState(image.id, multiTouch: multiTouch),
+          );
+        },
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              TextButton.icon(
+                onPressed: _position > 0 ? () => _move(-1) : null,
+                icon: const Icon(Icons.chevron_left),
+                label: const Text('上一张'),
+              ),
+              TextButton.icon(
+                onPressed: _position < _items.length - 1 || _hasMore
+                    ? () => _move(1)
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+                label: const Text('下一张'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

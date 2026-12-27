@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../shared/models/scene.dart';
 import '../../shared/providers.dart';
 import '../../shared/widgets/scene_widgets.dart';
+import '../../core/errors.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -20,13 +21,24 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text(
           'STASH FLOW',
-          style: TextStyle(fontWeight: FontWeight.w900),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            letterSpacing: 0.04,
+          ),
         ),
         actions: [
-          IconButton(
-            tooltip: '搜索视频',
-            onPressed: () => context.push('/search'),
-            icon: const Icon(Icons.search_rounded),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: IconButton(
+              tooltip: '搜索视频',
+              onPressed: () => context.push('/search'),
+              icon: const Icon(Icons.search_rounded),
+              style: IconButton.styleFrom(
+                backgroundColor: StashTokens.of(context).surfaceMuted,
+                minimumSize: const Size.square(40),
+              ),
+            ),
           ),
         ],
       ),
@@ -64,7 +76,7 @@ class HomeScreen extends ConsumerWidget {
                 child: EmptyState(
                   icon: Icons.cloud_off_rounded,
                   title: '无法加载首页',
-                  message: error.toString(),
+                  message: friendlyError(error),
                 ),
               ),
             ],
@@ -97,7 +109,10 @@ class _HomeContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (scenes.isEmpty) {
+    if (scenes.isEmpty &&
+        continuingScenes.isEmpty &&
+        recommendedScenes.isEmpty &&
+        featuredScene == null) {
       return const CustomScrollView(
         physics: AlwaysScrollableScrollPhysics(),
         slivers: [
@@ -111,11 +126,15 @@ class _HomeContent extends StatelessWidget {
         ],
       );
     }
-    final hero = featuredScene ?? scenes.first;
+    final hero =
+        featuredScene ??
+        scenes.firstOrNull ??
+        continuingScenes.firstOrNull ??
+        recommendedScenes.firstOrNull;
     return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
-        SliverToBoxAdapter(child: _Hero(scene: hero)),
+        if (hero != null) SliverToBoxAdapter(child: _Hero(scene: hero)),
         if (continuingScenes.isNotEmpty)
           SliverToBoxAdapter(
             child: _MediaRail(
@@ -124,13 +143,14 @@ class _HomeContent extends StatelessWidget {
               showProgress: true,
             ),
           ),
-        SliverToBoxAdapter(
-          child: _MediaRail(
-            title: '最近添加',
-            scenes: scenes.take(10).toList(),
-            showAll: true,
+        if (scenes.isNotEmpty)
+          SliverToBoxAdapter(
+            child: _MediaRail(
+              title: '最近添加',
+              scenes: scenes.take(10).toList(),
+              showAll: true,
+            ),
           ),
-        ),
         if (recommendedScenes.isNotEmpty)
           SliverToBoxAdapter(
             child: _MediaRail(title: '随机发现', scenes: recommendedScenes),
@@ -148,87 +168,125 @@ class _Hero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 500,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          SceneImage(scene: scene),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0x44101214),
-                  Color(0x11101214),
-                  StashColors.background,
-                ],
-                stops: [0, 0.38, 0.95],
-              ),
-            ),
-          ),
-          Positioned(
-            left: 20,
-            right: 20,
-            bottom: 31,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final tokens = StashTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+      child: PressableScale(
+        borderRadius: BorderRadius.circular(24),
+        onTap: () => context.push('/scenes/${scene.id}', extra: scene),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: SizedBox(
+            height: 330,
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                const Text(
-                  '随机发现',
-                  style: TextStyle(
-                    color: StashColors.accentBright,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
+                SceneImage(scene: scene),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x000E1816),
+                        Color(0x470E1816),
+                        Color(0xDB0E1816),
+                      ],
+                      stops: [0.28, 0.56, 1],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  scene.displayTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 32,
-                    height: 1.08,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 9),
-                Text(
-                  '${scene.durationLabel}  ·  ${scene.qualityLabel}  ·  ${scene.playCount} 次播放',
-                  style: const TextStyle(
-                    color: Color(0xFFD2D7D4),
-                    fontSize: 11,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    FilledButton.icon(
-                      onPressed: () =>
-                          context.push('/player/${scene.id}', extra: scene),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFF7F8F6),
-                        foregroundColor: const Color(0xFF131614),
-                        minimumSize: const Size(116, 43),
+                Positioned(
+                  left: 18,
+                  right: 18,
+                  bottom: 18,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0x33FFFFFF),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            '随机发现',
+                            style: TextStyle(
+                              color: tokens.onPlayer,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.08,
+                            ),
+                          ),
+                        ),
                       ),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('播放'),
-                    ),
-                    const SizedBox(width: 10),
-                    IconButton.filledTonal(
-                      tooltip: '查看详情',
-                      onPressed: () =>
-                          context.push('/scenes/${scene.id}', extra: scene),
-                      icon: const Icon(Icons.info_outline_rounded),
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      Text(
+                        scene.displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.onPlayer,
+                          fontSize: 24,
+                          height: 1.22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${scene.durationLabel} · ${scene.qualityLabel} · ${scene.playCount} 次播放',
+                        style: TextStyle(
+                          color: tokens.onPlayer.withValues(alpha: 0.78),
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () => context.push(
+                              '/player/${scene.id}',
+                              extra: scene,
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: tokens.playerBackground,
+                              minimumSize: const Size(0, 44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
+                            ),
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: const Text('播放'),
+                          ),
+                          const SizedBox(width: 10),
+                          IconButton(
+                            tooltip: '查看详情',
+                            onPressed: () => context.push(
+                              '/scenes/${scene.id}',
+                              extra: scene,
+                            ),
+                            icon: const Icon(Icons.info_outline_rounded),
+                            style: IconButton.styleFrom(
+                              backgroundColor: const Color(0x33FFFFFF),
+                              foregroundColor: tokens.onPlayer,
+                              minimumSize: const Size.square(44),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -249,23 +307,31 @@ class _MediaRail extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = StashTokens.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    const cardWidth = 150.0;
+    final coverHeight = cardWidth * 10 / 16;
+    final textHeight =
+        scaler.scale(13) * 1.5 + 2 + scaler.scale(11) * 1.5 + 8 + 4;
     return Padding(
-      padding: const EdgeInsets.only(top: 16, bottom: 9),
+      padding: const EdgeInsets.only(top: 10, bottom: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            padding: const EdgeInsets.fromLTRB(18, 8, 10, 6),
             child: Row(
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: tokens.text,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                const Spacer(),
                 if (showAll)
                   TextButton(
                     onPressed: () {
@@ -278,23 +344,28 @@ class _MediaRail extends ConsumerWidget {
                           );
                       context.go('/library');
                     },
+                    style: TextButton.styleFrom(
+                      textStyle: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     child: const Text('查看全部'),
                   ),
               ],
             ),
           ),
-          const SizedBox(height: 7),
           SizedBox(
-            height: 198 + (MediaQuery.textScalerOf(context).scale(1) - 1) * 80,
+            height: coverHeight + textHeight,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               scrollDirection: Axis.horizontal,
               itemCount: scenes.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 11),
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
               itemBuilder: (_, index) => SceneCard(
                 scene: scenes[index],
                 index: index,
-                width: 230,
+                width: cardWidth,
                 showProgress: showProgress,
               ),
             ),

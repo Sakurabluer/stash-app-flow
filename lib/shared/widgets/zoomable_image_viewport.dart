@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../app/theme.dart';
 import 'image_widgets.dart';
 
 /// Full-page zoomable image viewport shared by the directory image viewer and
@@ -195,6 +196,7 @@ class _ZoomableImageViewportState extends State<ZoomableImageViewport>
               fit: BoxFit.contain,
               decodeScale: widget.decodeScale,
               decodeCap: widget.decodeCap,
+              backgroundColor: StashTokens.of(context).playerBackground,
             ),
           ),
         ),

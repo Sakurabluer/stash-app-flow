@@ -95,28 +95,37 @@ class StashNetworkImage extends ConsumerStatefulWidget {
 class _StashNetworkImageState extends ConsumerState<StashNetworkImage> {
   int _attempt = 0;
 
-  static Widget _defaultInvalid() => const ColoredBox(
-    color: StashColors.surfaceHigh,
-    child: Center(
-      child: Icon(Icons.image_not_supported_outlined, color: StashColors.muted),
-    ),
-  );
+  Widget _defaultInvalid(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    return ColoredBox(
+      color: tokens.surfaceMuted,
+      child: Center(
+        child: Icon(
+          Icons.image_not_supported_outlined,
+          color: tokens.textTertiary,
+        ),
+      ),
+    );
+  }
 
-  static Widget _defaultPlaceholder() =>
-      const ColoredBox(color: StashColors.surfaceHigh);
+  Widget _defaultPlaceholder(BuildContext context) =>
+      ColoredBox(color: StashTokens.of(context).surfaceMuted);
 
-  static Widget _defaultError() => const ColoredBox(
-    color: StashColors.surfaceHigh,
-    child: Center(
-      child: Icon(Icons.broken_image_outlined, color: StashColors.muted),
-    ),
-  );
+  Widget _defaultError(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    return ColoredBox(
+      color: tokens.surfaceMuted,
+      child: Center(
+        child: Icon(Icons.broken_image_outlined, color: tokens.textTertiary),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(activeServerSessionProvider);
     if (widget.url.isEmpty || session == null) {
-      return widget.invalid ?? _defaultInvalid();
+      return widget.invalid ?? _defaultInvalid(context);
     }
     final imageUrl = sanitizedMediaUrlString(
       widget.url,
@@ -124,7 +133,7 @@ class _StashNetworkImageState extends ConsumerState<StashNetworkImage> {
     );
     if (imageUrl.isEmpty ||
         !mediaUrlBelongsToServer(imageUrl, session.baseUrl)) {
-      return widget.invalid ?? _defaultInvalid();
+      return widget.invalid ?? _defaultInvalid(context);
     }
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -162,12 +171,13 @@ class _StashNetworkImageState extends ConsumerState<StashNetworkImage> {
           filterQuality: FilterQuality.low,
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
             if (frame == null) {
-              return widget.placeholder ?? _defaultPlaceholder();
+              return widget.placeholder ?? _defaultPlaceholder(context);
             }
             return child;
           },
           errorBuilder: (context, error, stackTrace) =>
-              widget.errorBuilder?.call(context, retry) ?? _defaultError(),
+              widget.errorBuilder?.call(context, retry) ??
+              _defaultError(context),
         );
         if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
           return SizedBox.expand(child: image);

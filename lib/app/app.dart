@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/server/server_session.dart';
+import '../core/settings/app_settings.dart';
 import '../features/favorites/favorites_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/library/library_screen.dart';
@@ -36,8 +37,65 @@ class StashApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: buildStashTheme(),
       routerConfig: ref.watch(routerConfigProvider),
+      builder: (context, child) =>
+          _FontScaleScope(child: child ?? const SizedBox.shrink()),
     );
   }
+}
+
+/// 在 MaterialApp 内部叠加应用字体倍率，避免切换字号时重建路由。
+class _FontScaleScope extends ConsumerWidget {
+  const _FontScaleScope({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final factor = ref.watch(appFontScaleProvider);
+    if (factor == 1.0) return child;
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        textScaler: _CombinedTextScaler(media.textScaler, factor),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _CombinedTextScaler extends TextScaler {
+  const _CombinedTextScaler(this.base, this.factor);
+
+  final TextScaler base;
+  final double factor;
+
+  @override
+  double scale(double fontSize) => base.scale(fontSize) * factor;
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => base.scale(1.0) * factor;
+
+  @override
+  TextScaler clamp({
+    double minScaleFactor = 0,
+    double maxScaleFactor = double.infinity,
+  }) => _CombinedTextScaler(
+    base.clamp(
+      minScaleFactor: minScaleFactor / factor,
+      maxScaleFactor: maxScaleFactor / factor,
+    ),
+    factor,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is _CombinedTextScaler &&
+      other.base == base &&
+      other.factor == factor;
+
+  @override
+  int get hashCode => Object.hash(base, factor);
 }
 
 final routerProvider = Provider<GoRouter>((ref) {

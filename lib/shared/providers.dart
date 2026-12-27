@@ -284,6 +284,11 @@ class LibraryController extends AsyncNotifier<LibraryState> {
   String _direction = _defaultDirection;
   LibraryFilter _filter = LibraryFilter.all;
 
+  /// 当前选中的排序、方向与筛选；加载或失败期间页面仍可据此显示选中态。
+  String get currentSort => _sort;
+  String get currentDirection => _direction;
+  LibraryFilter get currentFilter => _filter;
+
   @override
   Future<LibraryState> build() async {
     final api = ref.watch(stashApiProvider);
@@ -759,10 +764,7 @@ class FavoriteScenesController extends AsyncNotifier<FavoriteScenesState> {
           if (generation != _generation) return _empty;
           // 保留已加载批次，把缺失 ID 恢复为缺失，避免变成待加载项。
           _missingIds.addAll(previouslyMissing);
-          return _stateFor(
-            favoriteIds,
-            loadMoreError: '部分收藏详情加载失败：$error',
-          );
+          return _stateFor(favoriteIds, loadMoreError: '部分收藏详情加载失败：$error');
         }
       }
       _lastFavoriteIds = ids;
@@ -799,10 +801,7 @@ class FavoriteScenesController extends AsyncNotifier<FavoriteScenesState> {
       if (generation != _generation) return _empty;
       if (!incremental) rethrow;
       // 收藏变化时新增批次的请求失败：保留已加载内容，新 ID 留在 pending。
-      return _stateFor(
-        favoriteIds,
-        loadMoreError: '部分收藏详情加载失败：$error',
-      );
+      return _stateFor(favoriteIds, loadMoreError: '部分收藏详情加载失败：$error');
     }
   }
 
@@ -900,10 +899,7 @@ class FavoriteScenesController extends AsyncNotifier<FavoriteScenesState> {
       if (generation != _generation || serverId != _serverId) return;
       final latest = state.asData?.value ?? current;
       state = AsyncData(
-        latest.copyWith(
-          loadingMore: false,
-          loadMoreError: '部分收藏详情加载失败：$error',
-        ),
+        latest.copyWith(loadingMore: false, loadMoreError: '部分收藏详情加载失败：$error'),
       );
     }
   }

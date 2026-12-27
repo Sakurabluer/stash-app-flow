@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme.dart';
 import '../../shared/providers.dart';
 import '../../shared/widgets/scene_widgets.dart';
+import '../../core/errors.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -43,48 +44,46 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     setState(() => _query = '');
   }
 
-  void _useQuery(String value) {
-    _debounce?.cancel();
-    _controller.text = value;
-    setState(() => _query = value);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
     final result = _query.isEmpty
         ? null
         : ref.watch(searchControllerProvider(_query));
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 14,
-        title: TextField(
-          controller: _controller,
-          onChanged: _onChanged,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: '搜索视频标题或文件名',
-            prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: _controller.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: '清除',
-                    onPressed: _clear,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
+        title: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _controller,
+          builder: (context, value, _) => TextField(
+            controller: _controller,
+            onChanged: _onChanged,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: '搜索视频标题或文件名',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: value.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: '清除',
+                      onPressed: _clear,
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+            ),
           ),
         ),
       ),
       body: result == null
-          ? _SearchPrompt(onSelected: _useQuery)
+          ? const _SearchPrompt()
           : result.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => EmptyState(
                 icon: Icons.cloud_off_rounded,
                 title: '搜索失败',
-                message: error.toString(),
+                message: friendlyError(error),
               ),
               data: (page) => page == null
-                  ? _SearchPrompt(onSelected: _useQuery)
+                  ? const _SearchPrompt()
                   : _SearchResults(
                       key: ValueKey(_query),
                       query: _query,
@@ -97,6 +96,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                           .retryLoadMore(),
                     ),
             ),
+      backgroundColor: tokens.background,
     );
   }
 }
@@ -138,6 +138,7 @@ class _SearchResultsState extends State<_SearchResults> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
     final page = widget.page;
     if (page.items.isEmpty && page.error == null) {
       return EmptyState(
@@ -151,18 +152,22 @@ class _SearchResultsState extends State<_SearchResults> {
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(17, 10, 17, 0),
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
                 '找到 ${page.total} 部视频',
-                style: const TextStyle(color: StashColors.muted, fontSize: 11),
+                style: TextStyle(
+                  color: tokens.textTertiary,
+                  fontSize: 11.5,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           sliver: SceneSliverGrid(scenes: page.items),
         ),
         if (page.loadingMore)
@@ -191,9 +196,11 @@ class _SearchResultsState extends State<_SearchResults> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-              child: TextButton(
-                onPressed: widget.onLoadMore,
-                child: const Text('加载更多'),
+              child: Center(
+                child: TextButton(
+                  onPressed: widget.onLoadMore,
+                  child: const Text('加载更多'),
+                ),
               ),
             ),
           ),
@@ -203,34 +210,48 @@ class _SearchResultsState extends State<_SearchResults> {
 }
 
 class _SearchPrompt extends StatelessWidget {
-  const _SearchPrompt({required this.onSelected});
-
-  final ValueChanged<String> onSelected;
+  const _SearchPrompt();
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.manage_search_rounded,
-            size: 48,
-            color: StashColors.muted,
-          ),
-          const SizedBox(height: 15),
-          const Text(
-            '搜索媒体库',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            '按标题或文件名查找全库视频',
-            style: TextStyle(color: StashColors.muted),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Icon(
+                  Icons.manage_search_rounded,
+                  size: 34,
+                  color: tokens.primary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '搜索媒体库',
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '按标题或文件名查找全库视频',
+              style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

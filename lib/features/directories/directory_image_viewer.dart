@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/theme.dart';
 import '../../core/server/server_session.dart';
 import '../../shared/providers.dart';
 import '../../shared/widgets/zoomable_image_viewport.dart';
@@ -122,23 +123,27 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
       if (oldPages != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) => oldPages.dispose());
       }
-      return Scaffold(
-        appBar: AppBar(title: const Text('图片浏览已结束')),
-        body: const Center(child: Text('服务器已切换，请返回后重新打开图片。')),
+      return _DarkShell(
+        child: Scaffold(
+          appBar: AppBar(title: const Text('图片浏览已结束')),
+          body: const Center(child: Text('服务器已切换，请返回后重新打开图片。')),
+        ),
       );
     }
     final complete = ref.watch(directoryProvider.select((s) => s.complete));
     if (!complete) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('图片')),
-        body: const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('图片列表加载中…'),
-            ],
+      return _DarkShell(
+        child: Scaffold(
+          appBar: AppBar(title: const Text('图片')),
+          body: const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 12),
+                Text('图片列表加载中…'),
+              ],
+            ),
           ),
         ),
       );
@@ -154,24 +159,28 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
     final result = ref.watch(directoryImagesProvider(widget.query));
     final data = result.asData?.value;
     if (data == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('图片')),
-        body: result.hasError
-            ? Center(
-                child: TextButton(
-                  onPressed: () => ref
-                      .read(directoryImagesProvider(widget.query).notifier)
-                      .retry(),
-                  child: const Text('图片列表加载失败，点击重试'),
-                ),
-              )
-            : const Center(child: CircularProgressIndicator()),
+      return _DarkShell(
+        child: Scaffold(
+          appBar: AppBar(title: const Text('图片')),
+          body: result.hasError
+              ? Center(
+                  child: TextButton(
+                    onPressed: () => ref
+                        .read(directoryImagesProvider(widget.query).notifier)
+                        .retry(),
+                    child: const Text('图片列表加载失败，点击重试'),
+                  ),
+                )
+              : const Center(child: CircularProgressIndicator()),
+        ),
       );
     }
     if (data.items.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: const Center(child: Text('此范围已没有图片，请返回刷新。')),
+      return _DarkShell(
+        child: Scaffold(
+          appBar: AppBar(),
+          body: const Center(child: Text('此范围已没有图片，请返回刷新。')),
+        ),
       );
     }
     var targetIndex = data.items.indexWhere((item) => item.id == _currentId);
@@ -343,125 +352,143 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
           ), hidden),
         )
         .firstOrNull;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        title: Text(
-          current.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(24),
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text('${_position + 1} / ${data.total}'),
+    return _DarkShell(
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          title: Text(
+            current.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(24),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text('${_position + 1} / ${data.total}'),
+            ),
           ),
         ),
-      ),
-      body: PageView.builder(
-        controller: _pages,
-        physics: _pageLocked ? const NeverScrollableScrollPhysics() : null,
-        itemCount: data.items.length + (data.hasMore ? 1 : 0),
-        onPageChanged: (index) {
-          if (_jumping) return;
-          final fromId = _visibleId;
-          final nextId = index < data.items.length
-              ? data.items[index].id
-              : null;
-          setState(() {
-            _position = index;
-            _visibleId = nextId;
-            _pageZoomed = false;
-            _pageMultiTouch = false;
-            if (fromId != null && fromId != nextId) _resetZoomFor(fromId);
-            // Keep the target ID while a post-refresh restore is loading more
-            // pages, or while a temporary failure is waiting to be retried.
-            if (!_restoring && !restoringTarget && index < data.items.length) {
-              _currentId = data.items[index].id;
+        body: PageView.builder(
+          controller: _pages,
+          physics: _pageLocked ? const NeverScrollableScrollPhysics() : null,
+          itemCount: data.items.length + (data.hasMore ? 1 : 0),
+          onPageChanged: (index) {
+            if (_jumping) return;
+            final fromId = _visibleId;
+            final nextId = index < data.items.length
+                ? data.items[index].id
+                : null;
+            setState(() {
+              _position = index;
+              _visibleId = nextId;
+              _pageZoomed = false;
+              _pageMultiTouch = false;
+              if (fromId != null && fromId != nextId) _resetZoomFor(fromId);
+              // Keep the target ID while a post-refresh restore is loading more
+              // pages, or while a temporary failure is waiting to be retried.
+              if (!_restoring &&
+                  !restoringTarget &&
+                  index < data.items.length) {
+                _currentId = data.items[index].id;
+              }
+            });
+            if (index >= data.items.length - 3 && data.error == null) {
+              ref
+                  .read(directoryImagesProvider(widget.query).notifier)
+                  .loadMore();
             }
-          });
-          if (index >= data.items.length - 3 && data.error == null) {
-            ref.read(directoryImagesProvider(widget.query).notifier).loadMore();
-          }
-        },
-        itemBuilder: (_, index) {
-          if (index >= data.items.length) {
-            return Center(
-              child: data.error != null
-                  ? TextButton(
-                      onPressed: () => ref
-                          .read(directoryImagesProvider(widget.query).notifier)
-                          .loadMore(),
-                      child: const Text('下一页加载失败，点击重试'),
-                    )
-                  : const CircularProgressIndicator(),
+          },
+          itemBuilder: (_, index) {
+            if (index >= data.items.length) {
+              return Center(
+                child: data.error != null
+                    ? TextButton(
+                        onPressed: () => ref
+                            .read(
+                              directoryImagesProvider(widget.query).notifier,
+                            )
+                            .loadMore(),
+                        child: const Text('下一页加载失败，点击重试'),
+                      )
+                    : const CircularProgressIndicator(),
+              );
+            }
+            final image = data.items[index];
+            final url = image.imageUrl.isEmpty
+                ? image.thumbnailUrl
+                : image.imageUrl;
+            return ZoomableImageViewport(
+              viewerKey: ValueKey(image.id),
+              url: url,
+              resetToken: _resetTokenFor(image.id),
+              onZoomChanged: (zoomed) =>
+                  _setZoomState(image.id, zoomed: zoomed),
+              onMultiTouchChanged: (multiTouch) =>
+                  _setZoomState(image.id, multiTouch: multiTouch),
             );
-          }
-          final image = data.items[index];
-          final url = image.imageUrl.isEmpty
-              ? image.thumbnailUrl
-              : image.imageUrl;
-          return ZoomableImageViewport(
-            viewerKey: ValueKey(image.id),
-            url: url,
-            resetToken: _resetTokenFor(image.id),
-            onZoomChanged: (zoomed) => _setZoomState(image.id, zoomed: zoomed),
-            onMultiTouchChanged: (multiTouch) =>
-                _setZoomState(image.id, multiTouch: multiTouch),
-          );
-        },
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (source != null)
-                TextButton.icon(
-                  onPressed: () {
-                    final router = GoRouter.of(context);
-                    Navigator.pop(context);
-                    router.push(
-                      directoryLocation(
-                        parentPath(source),
-                        standalone: widget.standalone,
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.folder_open, size: 18),
-                  label: Text(
-                    parentPath(source),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+          },
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (source != null)
+                  TextButton.icon(
+                    onPressed: () {
+                      final router = GoRouter.of(context);
+                      Navigator.pop(context);
+                      router.push(
+                        directoryLocation(
+                          parentPath(source),
+                          standalone: widget.standalone,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.folder_open, size: 18),
+                    label: Text(
+                      parentPath(source),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    TextButton.icon(
+                      onPressed: !_restoring && _position > 0
+                          ? () => _move(-1)
+                          : null,
+                      icon: const Icon(Icons.chevron_left),
+                      label: const Text('上一张'),
+                    ),
+                    TextButton.icon(
+                      onPressed:
+                          !_restoring &&
+                              (_position < data.items.length - 1 ||
+                                  data.hasMore)
+                          ? () => _move(1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                      label: const Text('下一张'),
+                    ),
+                  ],
                 ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  TextButton.icon(
-                    onPressed: !_restoring && _position > 0
-                        ? () => _move(-1)
-                        : null,
-                    icon: const Icon(Icons.chevron_left),
-                    label: const Text('上一张'),
-                  ),
-                  TextButton.icon(
-                    onPressed:
-                        !_restoring &&
-                            (_position < data.items.length - 1 || data.hasMore)
-                        ? () => _move(1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                    label: const Text('下一张'),
-                  ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _DarkShell extends StatelessWidget {
+  const _DarkShell({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) =>
+      Theme(data: buildStashDarkTheme(), child: child);
 }

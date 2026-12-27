@@ -7,6 +7,7 @@ import '../../shared/models/scene.dart';
 import '../../shared/providers.dart';
 import '../../shared/widgets/scene_widgets.dart';
 import '../directories/directory_screen.dart';
+import '../../core/errors.dart';
 
 class SceneDetailScreen extends ConsumerWidget {
   const SceneDetailScreen({
@@ -31,7 +32,7 @@ class SceneDetailScreen extends ConsumerWidget {
             body: EmptyState(
               icon: Icons.error_outline_rounded,
               title: '场景加载失败',
-              message: error.toString(),
+              message: friendlyError(error),
             ),
           ),
           data: (scene) => scene == null
@@ -52,8 +53,19 @@ class _SceneDetail extends ConsumerWidget {
 
   final Scene scene;
 
+  Future<void> _toggleFavorite(BuildContext context, WidgetRef ref) async {
+    final notifier = ref.read(favoritesProvider.notifier);
+    await notifier.toggle(scene.id);
+    if (notifier.saveFailed && context.mounted && notifier.lastError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('收藏保存失败，已恢复：${notifier.lastError}')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = StashTokens.of(context);
     final favorites =
         ref.watch(favoritesProvider).asData?.value ?? const <String>{};
     final isFavorite = favorites.contains(scene.id);
@@ -62,23 +74,26 @@ class _SceneDetail extends ConsumerWidget {
         slivers: [
           SliverAppBar(
             pinned: true,
-            expandedHeight: 330,
+            expandedHeight: 326,
+            backgroundColor: tokens.background,
+            surfaceTintColor: Colors.transparent,
+            foregroundColor: tokens.onPlayer,
             flexibleSpace: FlexibleSpaceBar(
               background: Stack(
                 fit: StackFit.expand,
                 children: [
                   SceneImage(scene: scene),
-                  const DecoratedBox(
+                  DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Color(0x33101214),
+                          const Color(0x400E1816),
                           Colors.transparent,
-                          StashColors.background,
+                          tokens.background,
                         ],
-                        stops: [0, 0.55, 1],
+                        stops: const [0, 0.55, 1],
                       ),
                     ),
                   ),
@@ -87,73 +102,81 @@ class _SceneDetail extends ConsumerWidget {
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 6, 20, 36),
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 36),
             sliver: SliverList.list(
               children: [
                 Text(
                   scene.title,
-                  style: const TextStyle(
-                    fontSize: 27,
-                    height: 1.15,
-                    fontWeight: FontWeight.w800,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 23,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 9),
+                const SizedBox(height: 6),
                 Text(
                   '${scene.date ?? '日期未知'} · ${scene.durationLabel} · ${scene.qualityLabel}',
-                  style: const TextStyle(
-                    color: StashColors.muted,
-                    fontSize: 12,
+                  style: TextStyle(
+                    color: tokens.textSecondary,
+                    fontSize: 12.5,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: scene.streamUrl.isEmpty
-                      ? null
-                      : () => context.push('/player/${scene.id}', extra: scene),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('播放'),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: scene.streamUrl.isEmpty
+                            ? null
+                            : () => context.push(
+                                '/player/${scene.id}',
+                                extra: scene,
+                              ),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(50),
+                        ),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('播放'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    IconButton(
+                      tooltip: isFavorite ? '取消收藏' : '收藏',
+                      onPressed: () => _toggleFavorite(context, ref),
+                      icon: Icon(
+                        isFavorite
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                      ),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(50),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        backgroundColor: isFavorite
+                            ? const Color(0xFFFBECEB)
+                            : tokens.surface,
+                        foregroundColor: isFavorite
+                            ? tokens.danger
+                            : tokens.textSecondary,
+                        side: BorderSide(
+                          color: isFavorite
+                              ? const Color(0xFFF1D0CE)
+                              : tokens.outline,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 SameDirectoryEntry(scene: scene),
-                Center(
-                  child: IconButton.filledTonal(
-                    tooltip: isFavorite ? '取消收藏' : '收藏',
-                    onPressed: () async {
-                      final notifier = ref.read(favoritesProvider.notifier);
-                      await notifier.toggle(scene.id);
-                      if (notifier.saveFailed &&
-                          context.mounted &&
-                          notifier.lastError != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('收藏保存失败，已恢复：${notifier.lastError}')),
-                        );
-                      }
-                    },
-                    icon: Icon(
-                      isFavorite
-                          ? Icons.favorite_rounded
-                          : Icons.favorite_border_rounded,
-                      color: isFavorite ? StashColors.danger : null,
-                    ),
-                  ),
-                ),
-                if (scene.details.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  Text(
-                    scene.details,
-                    style: const TextStyle(
-                      color: Color(0xFFB8BEBA),
-                      fontSize: 13,
-                      height: 1.65,
-                    ),
-                  ),
-                ],
                 if (scene.tags.isNotEmpty) ...[
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 18),
                   Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       for (final tag in scene.tags)
                         ActionChip(
@@ -165,37 +188,72 @@ class _SceneDetail extends ConsumerWidget {
                               queryParameters: {'name': tag.name},
                             ).toString(),
                           ),
-                          visualDensity: VisualDensity.compact,
-                          backgroundColor: StashColors.surfaceHigh,
+                          backgroundColor: tokens.surfaceMuted,
+                          labelStyle: TextStyle(
+                            color: tokens.textSecondary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
                           side: BorderSide.none,
                         ),
                     ],
                   ),
                 ],
-                const SizedBox(height: 26),
-                const Divider(),
-                const SizedBox(height: 10),
-                _InfoRow(
-                  label: '分辨率',
-                  value: '${scene.width} × ${scene.height}',
+                if (scene.details.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Text(
+                    scene.details,
+                    style: TextStyle(
+                      color: tokens.textSecondary,
+                      fontSize: 13,
+                      height: 1.65,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: tokens.outlineSoft),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Column(
+                      children: [
+                        _InfoRow(
+                          label: '分辨率',
+                          value: '${scene.width} × ${scene.height}',
+                        ),
+                        _InfoRow(label: '文件大小', value: scene.sizeLabel),
+                        _InfoRow(label: '播放次数', value: '${scene.playCount}'),
+                        if (scene.rating100 != null)
+                          _InfoRow(
+                            label: '评分',
+                            value: (scene.rating100! / 20).toStringAsFixed(1),
+                          ),
+                        if (scene.filePath.isNotEmpty)
+                          _InfoRow(
+                            label: '文件路径',
+                            value: scene.files.isEmpty
+                                ? scene.filePath
+                                : scene.files
+                                      .map((file) => file.path)
+                                      .where((p) => p.isNotEmpty)
+                                      .join('\n'),
+                            secondary: true,
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
-                _InfoRow(label: '文件大小', value: scene.sizeLabel),
-                _InfoRow(label: '播放次数', value: '${scene.playCount}'),
-                if (scene.filePath.isNotEmpty)
-                  _InfoRow(
-                    label: '文件路径',
-                    value: scene.files.isEmpty
-                        ? scene.filePath
-                        : scene.files
-                              .map((file) => file.path)
-                              .where((p) => p.isNotEmpty)
-                              .join('\n'),
-                  ),
-                if (scene.rating100 != null)
-                  _InfoRow(
-                    label: '评分',
-                    value: (scene.rating100! / 20).toStringAsFixed(1),
-                  ),
               ],
             ),
           ),
@@ -206,26 +264,48 @@ class _SceneDetail extends ConsumerWidget {
 }
 
 class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.label, required this.value});
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    this.secondary = false,
+  });
 
   final String label;
   final String value;
+  final bool secondary;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(
-      children: [
-        Text(label, style: const TextStyle(color: StashColors.muted)),
-        const SizedBox(width: 20),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+  Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: tokens.outlineSoft)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(color: tokens.textTertiary, fontSize: 13),
           ),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: secondary ? tokens.textSecondary : tokens.text,
+                fontSize: secondary ? 11.5 : 13,
+                fontWeight: secondary ? FontWeight.w500 : FontWeight.w600,
+                fontFeatures: secondary
+                    ? null
+                    : const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

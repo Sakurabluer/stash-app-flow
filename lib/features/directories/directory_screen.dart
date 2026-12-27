@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,12 +51,21 @@ Future<void> showDirectoryPreferences(
           ),
           child: ListView(
             shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
             children: [
               const ListTile(
-                title: Text('目录展示设置'),
+                title: Text(
+                  '目录展示设置',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 subtitle: Text('常用和隐藏设置仅保存在本 App'),
               ),
-              const ListTile(title: Text('常用目录')),
+              const ListTile(
+                title: Text(
+                  '常用目录',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
               if (state.pinned.isEmpty)
                 const ListTile(subtitle: Text('可通过目录菜单添加常用目录')),
               for (final path in state.pinned)
@@ -63,12 +73,17 @@ Future<void> showDirectoryPreferences(
                   title: Text(state.index?.directory(path)?.path ?? path),
                   trailing: IconButton(
                     tooltip: '取消常用',
-                    icon: const Icon(Icons.star),
+                    icon: const Icon(Icons.star_rounded),
                     onPressed: () =>
                         ref.read(directoryProvider.notifier).togglePinned(path),
                   ),
                 ),
-              const ListTile(title: Text('已隐藏目录')),
+              const ListTile(
+                title: Text(
+                  '已隐藏目录',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
               if (state.hidden.isEmpty)
                 const ListTile(subtitle: Text('没有隐藏目录')),
               for (final path in state.hidden)
@@ -127,6 +142,7 @@ class DirectoryScreen extends ConsumerWidget {
         actions: [
           PopupMenuButton<String>(
             tooltip: '更多操作',
+            icon: const Icon(Icons.more_horiz_rounded),
             onSelected: (action) {
               if (action == 'scan') showScanDialog(context, ref, path: current);
               if (action == 'refresh') {
@@ -394,8 +410,22 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
+  double _headerHeight(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final small = scaler.scale(11) * 1.3;
+    final body = scaler.scale(12.5) * 1.3;
+    final crumb = math.max(34.0, body + 18);
+    final scope = math.max(46.0, small + 30);
+    final scopeNote = small + 12;
+    final recursiveNote = body + 18;
+    final controls = math.max(44.0, body + 20);
+    final middle = widget.recursive ? recursiveNote : scope + scopeNote + 8;
+    return crumb + 4 + middle + controls + 18;
+  }
+
   Widget _breadcrumbs(DirectoryIndex index) {
     final path = widget.path!;
+    final tokens = StashTokens.of(context);
     final ancestors = <String>[path];
     var parent = parentPath(path);
     while (parent.isNotEmpty) {
@@ -410,14 +440,36 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
         children: [
           TextButton(
             onPressed: () => context.go('/all'),
-            child: const Text('全部'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            child: Text('全部', style: TextStyle(color: tokens.textTertiary)),
           ),
           for (final p in visible) ...[
-            const Icon(Icons.chevron_right, size: 15),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 15,
+              color: tokens.textTertiary,
+            ),
             TextButton(
               onPressed: pathKey(p) == pathKey(path) && !widget.recursive
                   ? null
                   : () => context.push(_directoryLocation(p)),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 30),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               child: Text(pathName(p)),
             ),
           ],
@@ -427,6 +479,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
   }
 
   Widget _scopeHeader(DirectoryState state) {
+    final tokens = StashTokens.of(context);
     final complete = state.complete;
     final imageCount = complete
         ? ref.watch(directoryImageCountProvider(_scope))
@@ -451,46 +504,61 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
     final allVideos = complete
         ? '${index.sceneCount(widget.path!, recursive: true, hidden: state.hidden)}'
         : '…';
+    final imageLabel = imageCount == null
+        ? '…'
+        : imageCount.hasError
+        ? '重试'
+        : imageCount.asData?.value ?? '…';
     return ColoredBox(
-      color: StashColors.background,
+      color: tokens.background,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(height: 38, child: _breadcrumbs(index)),
+            _breadcrumbs(index),
+            const SizedBox(height: 4),
             if (!widget.recursive) ...[
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: () =>
+                    child: _ScopeButton(
+                      icon: Icons.video_library_outlined,
+                      label: '全部视频 $allVideos',
+                      onTap: () =>
                           context.push(_contentsLocation(widget.path!)),
-                      child: Text('全部视频 $allVideos', maxLines: 1),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => context.push(
+                    child: _ScopeButton(
+                      icon: Icons.image_outlined,
+                      label: '全部图片 ${allCount ?? '…'}',
+                      onTap: () => context.push(
                         _contentsLocation(widget.path!, images: true),
-                      ),
-                      child: Text(
-                        '全部图片 ${allCount ?? '…'}',
-                        maxLines: 1,
                       ),
                     ),
                   ),
                 ],
               ),
-              const Text(
-                '包含当前目录及所有子目录',
-                style: TextStyle(fontSize: 11, color: StashColors.muted),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+                child: Text(
+                  '包含当前目录及所有子目录',
+                  style: TextStyle(
+                    color: tokens.textTertiary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
               ),
             ] else
-              const Text(
-                '范围：当前目录及所有子目录',
-                style: TextStyle(fontSize: 12, color: StashColors.muted),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  '范围：当前目录及所有子目录',
+                  style: TextStyle(color: tokens.textTertiary, fontSize: 12),
+                ),
               ),
             Row(
               children: [
@@ -501,18 +569,20 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                         child: ChoiceChip(
                           label: FittedBox(child: Text('视频 $videos')),
                           selected: !_images,
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                           onSelected: (_) => _changeKind(false),
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 6),
                       Flexible(
                         child: ChoiceChip(
-                          label: FittedBox(
-                            child: Text(
-                              '图片 ${imageCount == null ? '…' : imageCount.hasError ? '重试' : imageCount.asData?.value ?? '…'}',
-                            ),
-                          ),
+                          label: FittedBox(child: Text('图片 $imageLabel')),
                           selected: _images,
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
                           onSelected: (_) {
                             if (imageCount?.hasError ?? false) {
                               ref.invalidate(
@@ -526,6 +596,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                     ],
                   ),
                 ),
+                const SizedBox(width: 6),
                 PopupMenuButton<String>(
                   tooltip: '排序',
                   onSelected: _changeSort,
@@ -540,17 +611,38 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                       child: Text(_descending ? '切换为升序' : '切换为降序'),
                     ),
                   ],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 10,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: tokens.outline),
                     ),
-                    child: MediaQuery.sizeOf(context).width < 380
-                        ? const Icon(Icons.sort, size: 22)
-                        : Text(
-                            '${_byDate ? '添加时间' : '文件名'} ${_descending ? '↓' : '↑'}',
-                            style: const TextStyle(fontSize: 12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.sort_rounded,
+                            size: 15,
+                            color: tokens.textSecondary,
                           ),
+                          const SizedBox(width: 4),
+                          if (MediaQuery.sizeOf(context).width >= 380)
+                            Text(
+                              '${_byDate ? '添加时间' : '文件名'} ${_descending ? '↓' : '↑'}',
+                              style: TextStyle(
+                                color: tokens.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -570,6 +662,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
 
   Widget _sourceButton(String? file) {
     if (file == null) return const SizedBox(height: 30);
+    final tokens = StashTokens.of(context);
     final parent = parentPath(file);
     final base = serverPath(widget.path!);
     final relative = pathWithin(parent, base)
@@ -581,142 +674,207 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
       height: 32,
       child: TextButton.icon(
         onPressed: () => context.push(_directoryLocation(parent)),
-        icon: const Icon(Icons.folder_open, size: 14),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: Icon(Icons.folder_open_rounded, size: 14, color: tokens.primary),
         label: Text(
           relative.isEmpty ? '当前目录' : relative,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 11),
+          style: TextStyle(
+            color: tokens.primary,
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );
   }
 
-  List<Widget> _videoSlivers(DirectoryState state) => [
-    SliverToBoxAdapter(
-      child: ListTile(
-        title: Text('${_ids.length} 部视频（${widget.recursive ? '含子目录' : '本层'}）'),
-        subtitle: Text(
-          _start > 0 ? '已定位当前视频，可加载前面的影片' : '已加载 ${_scenes.length} 部',
-        ),
-      ),
-    ),
-    if (_start > 0)
-      SliverToBoxAdapter(
-        child: TextButton(
-          onPressed: _loading ? null : () => _loadVideos(previous: true),
-          child: const Text('加载前 30 部'),
-        ),
-      ),
-    if (_ids.isEmpty)
-      const SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('当前范围没有视频。可选择图片，或查看全部子目录内容。'),
-        ),
-      ),
-    SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      sliver: SliverLayoutBuilder(
-        builder: (_, constraints) {
-          final columns = _columns(constraints.crossAxisExtent);
-          final width =
-              (constraints.crossAxisExtent - (columns - 1) * 11) / columns - 10;
-          return SliverGrid.builder(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              mainAxisExtent: width / 1.6 + (widget.recursive ? 146 : 114),
-              crossAxisSpacing: 11,
-              mainAxisSpacing: 14,
-            ),
-            itemCount: _scenes.length,
-            itemBuilder: (_, i) {
-              final scene = _scenes[i];
-              final file = _source(scene.files.map((f) => f.path), state);
-              final current = scene.id == widget.sceneId;
-              return DecoratedBox(
-                decoration: BoxDecoration(
-                  border: current
-                      ? Border.all(color: StashColors.accentBright, width: 2)
-                      : null,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(5),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (current)
-                        const Text(
-                          '当前视频',
-                          style: TextStyle(
-                            color: StashColors.accentBright,
-                            fontSize: 11,
-                          ),
-                        ),
-                      Expanded(
-                        child: SceneCard(
-                          scene: scene,
-                          index: i,
-                          displayTitle: file == null
-                              ? null
-                              : pathName(
-                                  file,
-                                ).replaceFirst(RegExp(r'\.[^.]+$'), ''),
-                        ),
-                      ),
-                      if (widget.recursive) _sourceButton(file),
-                      SizedBox(
-                        height: 32,
-                        child: TextButton.icon(
-                          onPressed: scene.streamUrl.isEmpty
-                              ? null
-                              : () => context.push(
-                                  '/player/${scene.id}',
-                                  extra: scene,
-                                ),
-                          icon: const Icon(Icons.play_arrow, size: 18),
-                          label: const Text('播放'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-    ),
-    if (_error != null)
+  List<Widget> _videoSlivers(DirectoryState state) {
+    final tokens = StashTokens.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final currentLabelHeight = scaler.scale(11) * 1.3 + 4;
+    return [
       SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Row(
             children: [
-              Text('视频加载失败：$_error'),
-              TextButton(
-                onPressed: () => _loadVideos(previous: _retryPrevious),
-                child: const Text('重试加载'),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_ids.length} 部视频（${widget.recursive ? '含子目录' : '本层'}）',
+                      style: TextStyle(
+                        color: tokens.text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _start > 0
+                          ? '已定位当前视频，可加载前面的影片'
+                          : '已加载 ${_scenes.length} 部',
+                      style: TextStyle(
+                        color: tokens.textTertiary,
+                        fontSize: 11.5,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
       ),
-    if (_loading)
-      const SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.all(20),
-          child: Center(child: CircularProgressIndicator()),
+      if (_start > 0)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _loading ? null : () => _loadVideos(previous: true),
+                child: const Text('加载前 30 部'),
+              ),
+            ),
+          ),
+        ),
+      if (_ids.isEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              '当前范围没有视频。可选择图片，或查看全部子目录内容。',
+              style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+            ),
+          ),
+        ),
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        sliver: SliverLayoutBuilder(
+          builder: (_, constraints) {
+            final columns = _columns(constraints.crossAxisExtent);
+            final width =
+                (constraints.crossAxisExtent - (columns - 1) * 11) / columns;
+            final cardExtent = sceneCardHeightForWidth(width, context);
+            return SliverGrid.builder(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisExtent:
+                    cardExtent +
+                    32 +
+                    (widget.recursive ? 32 : 0) +
+                    currentLabelHeight +
+                    8,
+                crossAxisSpacing: 11,
+                mainAxisSpacing: 16,
+              ),
+              itemCount: _scenes.length,
+              itemBuilder: (_, i) {
+                final scene = _scenes[i];
+                final file = _source(scene.files.map((f) => f.path), state);
+                final current = scene.id == widget.sceneId;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (current)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 2, bottom: 2),
+                        child: Text(
+                          '当前视频',
+                          style: TextStyle(
+                            color: tokens.primary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      )
+                    else
+                      SizedBox(height: currentLabelHeight),
+                    SizedBox(
+                      height: cardExtent,
+                      child: SceneCard(
+                        scene: scene,
+                        index: i,
+                        displayTitle: file == null
+                            ? null
+                            : pathName(
+                                file,
+                              ).replaceFirst(RegExp(r'\.[^.]+$'), ''),
+                      ),
+                    ),
+                    if (widget.recursive) _sourceButton(file),
+                    SizedBox(
+                      height: 32,
+                      child: TextButton.icon(
+                        onPressed: scene.streamUrl.isEmpty
+                            ? null
+                            : () => context.push(
+                                '/player/${scene.id}',
+                                extra: scene,
+                              ),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 30),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                        label: const Text('播放'),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
         ),
       ),
-    if (!_loading && _error == null && _end < _ids.length)
-      SliverToBoxAdapter(
-        child: TextButton(onPressed: _loadVideos, child: const Text('加载更多视频')),
-      ),
-  ];
+      if (_error != null)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                Text('视频加载失败：$_error'),
+                TextButton(
+                  onPressed: () => _loadVideos(previous: _retryPrevious),
+                  child: const Text('重试加载'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (_loading)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ),
+      if (!_loading && _error == null && _end < _ids.length)
+        SliverToBoxAdapter(
+          child: Center(
+            child: TextButton(
+              onPressed: _loadVideos,
+              child: const Text('加载更多视频'),
+            ),
+          ),
+        ),
+    ];
+  }
 
   List<Widget> _imageSlivers(DirectoryState state) {
+    final tokens = StashTokens.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
     final query = _imageQuery;
     final result = ref.watch(directoryImagesProvider(query));
     final hiddenKey = jsonEncode(state.hidden.toList()..sort());
@@ -725,20 +883,45 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
         retained == null ||
         retained.hiddenKey == null ||
         retained.hiddenKey == hiddenKey;
+    final textHeight =
+        8 + scaler.scale(13) * 1.25 + 2 + scaler.scale(11) * 1.25 + 8;
     List<Widget> dataSlivers(DirectoryImagesState data) => [
       SliverToBoxAdapter(
-        child: ListTile(
-          title: Text(
-            '${data.total} 张图片（${widget.recursive ? '含子目录' : '本层'}）',
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${data.total} 张图片（${widget.recursive ? '含子目录' : '本层'}）',
+                style: TextStyle(
+                  color: tokens.text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '已加载 ${data.items.length} 张',
+                style: TextStyle(
+                  color: tokens.textTertiary,
+                  fontSize: 11.5,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
-          subtitle: Text('已加载 ${data.items.length} 张'),
         ),
       ),
       if (data.items.isEmpty)
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('当前范围没有已收录图片。可以查看全部子目录图片，或扫描新文件。'),
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              '当前范围没有已收录图片。可以查看全部子目录图片，或扫描新文件。',
+              style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+            ),
           ),
         ),
       SliverPadding(
@@ -751,7 +934,8 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
             return SliverGrid.builder(
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
-                mainAxisExtent: width * 1.05 + (widget.recursive ? 94 : 60),
+                mainAxisExtent:
+                    width * 1.05 + textHeight + (widget.recursive ? 32 : 0),
                 crossAxisSpacing: 11,
                 mainAxisSpacing: 16,
               ),
@@ -810,10 +994,12 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
         ),
       if (data.hasMore && !data.loadingMore && data.error == null)
         SliverToBoxAdapter(
-          child: TextButton(
-            onPressed: () =>
-                ref.read(directoryImagesProvider(query).notifier).loadMore(),
-            child: const Text('加载更多图片'),
+          child: Center(
+            child: TextButton(
+              onPressed: () =>
+                  ref.read(directoryImagesProvider(query).notifier).loadMore(),
+              child: const Text('加载更多图片'),
+            ),
           ),
         ),
     ];
@@ -857,6 +1043,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
     final state = ref.watch(directoryProvider);
     final index = state.index;
     final hiddenKey = jsonEncode(state.hidden.toList()..sort());
@@ -923,7 +1110,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
             SliverPersistentHeader(
               pinned: true,
               delegate: _ScopeHeaderDelegate(
-                height: widget.recursive ? 112 : 172,
+                height: _headerHeight(context),
                 child: _scopeHeader(state),
               ),
             ),
@@ -931,13 +1118,16 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
           if (widget.path == null)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         '按目录浏览视频和图片',
-                        style: TextStyle(color: StashColors.muted),
+                        style: TextStyle(
+                          color: tokens.textSecondary,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                     TextButton.icon(
@@ -956,11 +1146,15 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (index != null && state.complete)
-                    Text(
-                      '目录更新：${_time(index.updatedAt)}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: StashColors.muted,
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, bottom: 2),
+                      child: Text(
+                        '目录更新：${_time(index.updatedAt)}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textTertiary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   if (state.error != null)
@@ -976,12 +1170,10 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
             ),
           ),
           if (index == null)
-            _neutralPlaceholder(
-              state.loading ? '目录加载中…' : '暂无可显示内容',
-            ),
+            _neutralPlaceholder(state.loading ? '目录加载中…' : '暂无可显示内容'),
           if (widget.path == null && index != null) ...[
             if (pinned.isNotEmpty) ...[
-              const SliverToBoxAdapter(child: ListTile(title: Text('常用目录'))),
+              const SliverToBoxAdapter(child: _SectionTitle('常用目录')),
               _folderSliver(
                 pinned,
                 state,
@@ -990,10 +1182,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
               ),
             ],
             const SliverToBoxAdapter(
-              child: ListTile(
-                title: Text('媒体根目录'),
-                subtitle: Text('数量包含子目录，图片按需加载'),
-              ),
+              child: _SectionTitle('媒体根目录', subtitle: '数量包含子目录，图片按需加载'),
             ),
             _folderSliver(
               roots,
@@ -1003,30 +1192,28 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
             ),
             if (roots.isEmpty)
               if (!state.complete)
-                _neutralPlaceholder(
-                  state.loading ? '目录加载中…' : '暂无可显示内容',
-                )
+                _neutralPlaceholder(state.loading ? '目录加载中…' : '暂无可显示内容')
               else
-                const SliverToBoxAdapter(
+                SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('没有可显示的媒体目录。可在右上角菜单中恢复隐藏目录，或扫描媒体库。'),
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      '没有可显示的媒体目录。可在右上角菜单中恢复隐藏目录，或扫描媒体库。',
+                      style: TextStyle(
+                        color: tokens.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
                   ),
                 ),
           ],
           if (widget.path != null && node != null) ...[
             if (!widget.recursive && children.isNotEmpty) ...[
-              const SliverToBoxAdapter(child: ListTile(title: Text('子目录'))),
-              _folderSliver(
-                children,
-                state,
-                standalone: widget.standalone,
-              ),
+              const SliverToBoxAdapter(child: _SectionTitle('子目录')),
+              _folderSliver(children, state, standalone: widget.standalone),
             ],
             if (!state.complete)
-              _neutralPlaceholder(
-                state.loading ? '内容加载中…' : '内容暂不可用',
-              )
+              _neutralPlaceholder(state.loading ? '内容加载中…' : '内容暂不可用')
             else if (_images)
               ..._imageSlivers(state)
             else
@@ -1034,14 +1221,15 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
           ],
           if (widget.path != null && index != null && node == null)
             if (!state.complete)
-              _neutralPlaceholder(
-                state.loading ? '目录加载中…' : '暂无可显示内容',
-              )
+              _neutralPlaceholder(state.loading ? '目录加载中…' : '暂无可显示内容')
             else
-              const SliverToBoxAdapter(
+              SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('此目录暂无已收录内容，或已从服务器移除。可刷新目录后重试。'),
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    '此目录暂无已收录内容，或已从服务器移除。可刷新目录后重试。',
+                    style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+                  ),
                 ),
               ),
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
@@ -1056,13 +1244,28 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
       child: Center(
         child: Column(
           children: [
-            const Icon(
-              Icons.folder_outlined,
-              size: 40,
-              color: StashColors.muted,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: StashTokens.of(context).surfaceMuted,
+                shape: BoxShape.circle,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Icon(
+                  Icons.folder_outlined,
+                  size: 32,
+                  color: StashTokens.of(context).textTertiary,
+                ),
+              ),
             ),
             const SizedBox(height: 10),
-            Text(label, style: const TextStyle(color: StashColors.muted)),
+            Text(
+              label,
+              style: TextStyle(
+                color: StashTokens.of(context).textSecondary,
+                fontSize: 13,
+              ),
+            ),
           ],
         ),
       ),
@@ -1103,6 +1306,91 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
   }
 }
 
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title, {this.subtitle});
+
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: tokens.text,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              subtitle!,
+              style: TextStyle(color: tokens.textTertiary, fontSize: 11.5),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ScopeButton extends StatelessWidget {
+  const _ScopeButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    return Material(
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: tokens.outline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: Row(
+            children: [
+              Icon(icon, size: 17, color: tokens.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tokens.text,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _FolderRow extends ConsumerWidget {
   const _FolderRow({
     required this.folder,
@@ -1116,9 +1404,12 @@ class _FolderRow extends ConsumerWidget {
   final bool standalone;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = StashTokens.of(context);
     final state = ref.watch(directoryProvider);
     final complete = state.complete;
-    final counts = complete ? ref.watch(folderImageCountsProvider(batch)) : null;
+    final counts = complete
+        ? ref.watch(folderImageCountsProvider(batch))
+        : null;
     final images = complete ? counts?.asData?.value[folder.path] : null;
     final videos = complete
         ? state.index?.sceneCount(
@@ -1131,43 +1422,104 @@ class _FolderRow extends ConsumerWidget {
         ? (images ?? (counts!.hasError ? '读取失败' : '…'))
         : '…';
     final hasError = counts?.hasError ?? false;
-    return ListTile(
-      leading: Icon(
-        folder.archive ? Icons.folder_zip_outlined : Icons.folder_outlined,
-        color: StashColors.accentBright,
-      ),
-      title: Text(
-        fullPath ? folder.path : pathName(folder.path),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text('视频 ${videos ?? '…'} · 图片 $imageLabel（含子目录）'),
-      onTap: () => context.push(
-        directoryLocation(folder.path, standalone: standalone),
-      ),
-      trailing: PopupMenuButton<String>(
-        tooltip: '目录操作',
-        onSelected: (value) {
-          final controller = ref.read(directoryProvider.notifier);
-          if (value == 'pin') controller.togglePinned(folder.path);
-          if (value == 'hide') controller.toggleHidden(folder.path);
-          if (value == 'retry') {
-            ref.invalidate(folderImageCountsProvider(batch));
-          }
-        },
-        itemBuilder: (_) => [
-          PopupMenuItem(
-            value: 'pin',
-            child: Text(
-              state.pinned.contains(pathKey(folder.path))
-                  ? '取消常用目录'
-                  : '添加到常用目录',
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Material(
+        color: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: tokens.outlineSoft),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.push(
+            directoryLocation(folder.path, standalone: standalone),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+            child: Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: SizedBox.square(
+                    dimension: 40,
+                    child: Icon(
+                      folder.archive
+                          ? Icons.folder_zip_outlined
+                          : Icons.folder_outlined,
+                      size: 20,
+                      color: tokens.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        fullPath ? folder.path : pathName(folder.path),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.text,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '视频 ${videos ?? '…'} · 图片 $imageLabel（含子目录）',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textTertiary,
+                          fontSize: 11.5,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: '目录操作',
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    size: 20,
+                    color: tokens.textTertiary,
+                  ),
+                  onSelected: (value) {
+                    final controller = ref.read(directoryProvider.notifier);
+                    if (value == 'pin') controller.togglePinned(folder.path);
+                    if (value == 'hide') controller.toggleHidden(folder.path);
+                    if (value == 'retry') {
+                      ref.invalidate(folderImageCountsProvider(batch));
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'pin',
+                      child: Text(
+                        state.pinned.contains(pathKey(folder.path))
+                            ? '取消常用目录'
+                            : '添加到常用目录',
+                      ),
+                    ),
+                    const PopupMenuItem(value: 'hide', child: Text('隐藏此目录')),
+                    if (hasError)
+                      const PopupMenuItem(
+                        value: 'retry',
+                        child: Text('重新读取图片数量'),
+                      ),
+                  ],
+                ),
+              ],
             ),
           ),
-          const PopupMenuItem(value: 'hide', child: Text('隐藏此目录')),
-          if (hasError)
-            const PopupMenuItem(value: 'retry', child: Text('重新读取图片数量')),
-        ],
+        ),
       ),
     );
   }
@@ -1186,7 +1538,12 @@ class _ScopeHeaderDelegate extends SliverPersistentHeaderDelegate {
     BuildContext context,
     double shrinkOffset,
     bool overlapsContent,
-  ) => child;
+  ) => Material(
+    color: StashTokens.of(context).background,
+    elevation: overlapsContent ? 1 : 0,
+    shadowColor: Colors.black26,
+    child: child,
+  );
   @override
   bool shouldRebuild(covariant _ScopeHeaderDelegate oldDelegate) =>
       oldDelegate.child != child || oldDelegate.height != height;
@@ -1206,6 +1563,7 @@ class SameDirectoryEntry extends ConsumerWidget {
       if (path.isNotEmpty) paths[pathKey(path)] = path;
     }
     if (paths.isEmpty) return const SizedBox.shrink();
+    final tokens = StashTokens.of(context);
     final state = ref.watch(directoryProvider);
     String label(String path) {
       final index = state.index;
@@ -1215,50 +1573,102 @@ class SameDirectoryEntry extends ConsumerWidget {
       return '${pathName(path)} · ${count == null ? '…' : '$count 部视频（本层）'}';
     }
 
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.folder_open, color: StashColors.accentBright),
-      title: const Text('同目录视频'),
-      subtitle: Text(
-        paths.length == 1
-            ? label(paths.values.single)
-            : '${paths.length} 个关联目录 · 点击选择',
+    return Material(
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: tokens.outlineSoft),
       ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () async {
-        String? selected;
-        if (paths.length == 1) {
-          selected = paths.values.single;
-        } else {
-          selected = await showModalBottomSheet<String>(
-            context: context,
-            builder: (context) => SafeArea(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  const ListTile(title: Text('选择视频所在目录')),
-                  for (final path in paths.values)
-                    ListTile(
-                      leading: const Icon(Icons.folder_outlined),
-                      title: Text(path),
-                      subtitle: Text(label(path)),
-                      onTap: () => Navigator.pop(context, path),
-                    ),
-                ],
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () async {
+          String? selected;
+          if (paths.length == 1) {
+            selected = paths.values.single;
+          } else {
+            selected = await showModalBottomSheet<String>(
+              context: context,
+              builder: (context) => SafeArea(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
+                  children: [
+                    const ListTile(title: Text('选择视频所在目录')),
+                    for (final path in paths.values)
+                      ListTile(
+                        leading: const Icon(Icons.folder_outlined),
+                        title: Text(path),
+                        subtitle: Text(label(path)),
+                        onTap: () => Navigator.pop(context, path),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          );
-        }
-        if (selected != null && context.mounted) {
-          // Push a root-level directory page so the scene detail stays in the
-          // back stack. Switching to the All branch with go drops the detail,
-          // while pushing the branch route from the root stack duplicates the
-          // StatefulShellRoute match and its page key.
-          context.push(
-            directoryLocation(selected, sceneId: scene.id, standalone: true),
-          );
-        }
-      },
+            );
+          }
+          if (selected != null && context.mounted) {
+            // Push a root-level directory page so the scene detail stays in the
+            // back stack. Switching to the All branch with go drops the detail,
+            // while pushing the branch route from the root stack duplicates the
+            // StatefulShellRoute match and its page key.
+            context.push(
+              directoryLocation(selected, sceneId: scene.id, standalone: true),
+            );
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.primaryContainer,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: SizedBox.square(
+                  dimension: 36,
+                  child: Icon(
+                    Icons.folder_open_rounded,
+                    size: 19,
+                    color: tokens.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '同目录视频',
+                      style: TextStyle(
+                        color: tokens.text,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      paths.length == 1
+                          ? label(paths.values.single)
+                          : '${paths.length} 个关联目录 · 点击选择',
+                      style: TextStyle(
+                        color: tokens.textTertiary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: tokens.textTertiary,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

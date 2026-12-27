@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/theme.dart';
 import '../../shared/providers.dart';
 import '../../shared/widgets/scene_widgets.dart';
+import '../../core/errors.dart';
 
 class FavoritesScreen extends ConsumerStatefulWidget {
   const FavoritesScreen({super.key});
@@ -61,7 +63,24 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     final favorites = ref.watch(favoriteScenesProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('收藏', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text('收藏'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 18),
+            child: Center(
+              child: Text(
+                favorites.asData?.value.items.isNotEmpty == true
+                    ? '${favorites.asData!.value.items.length} 部视频'
+                    : '',
+                style: TextStyle(
+                  color: StashTokens.of(context).textTertiary,
+                  fontSize: 12,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
       body: favorites.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -72,7 +91,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
               EmptyState(
                 icon: Icons.cloud_off_rounded,
                 title: '收藏加载失败',
-                message: error.toString(),
+                message: friendlyError(error),
               ),
               TextButton(
                 onPressed: () =>
@@ -126,13 +145,23 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
       );
     }
 
+    final tokens = StashTokens.of(context);
     return CustomScrollView(
       controller: _scroll,
       slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+            child: Text(
+              '下拉刷新，点封面上的心形可取消收藏',
+              style: TextStyle(color: tokens.textTertiary, fontSize: 11.5),
+            ),
+          ),
+        ),
         if (state.loadMoreError != null)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: Row(
                 children: [
                   Expanded(child: Text(state.loadMoreError!)),
@@ -147,7 +176,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
             ),
           ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           sliver: SceneSliverGrid(scenes: state.items),
         ),
         if (state.loadingMore)

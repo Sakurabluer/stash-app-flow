@@ -20,27 +20,72 @@ class SceneImage extends ConsumerWidget {
   final int fallbackIndex;
 
   static const _fallbackColors = [
-    StashColors.surfaceHigh,
-    Color(0xFF26322E),
-    Color(0xFF292B31),
-    Color(0xFF302B2B),
+    Color(0xFFDCE5E1),
+    Color(0xFFD4E4DE),
+    Color(0xFFE2E9E4),
+    Color(0xFFD9E2DF),
   ];
 
-  Widget _fallback() => ColoredBox(
-    color: _fallbackColors[fallbackIndex % _fallbackColors.length],
-    child: const Center(
-      child: Icon(Icons.movie_outlined, size: 34, color: StashColors.muted),
-    ),
-  );
+  Widget _fallback(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    return ColoredBox(
+      color: _fallbackColors[fallbackIndex % _fallbackColors.length],
+      child: Center(
+        child: Icon(Icons.movie_outlined, size: 34, color: tokens.textTertiary),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = StashTokens.of(context);
     return StashNetworkImage(
       url: scene.screenshotUrl,
       fit: fit,
-      placeholder: const ColoredBox(color: StashColors.surfaceHigh),
-      invalid: _fallback(),
-      errorBuilder: (context, retry) => _fallback(),
+      placeholder: ColoredBox(color: tokens.surfaceMuted),
+      invalid: _fallback(context),
+      errorBuilder: (context, retry) => _fallback(context),
+    );
+  }
+}
+
+/// Subtle press feedback shared by scene and image cards.
+class PressableScale extends StatefulWidget {
+  const PressableScale({
+    super.key,
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(14)),
+    this.onTap,
+  });
+
+  final Widget child;
+  final BorderRadius borderRadius;
+  final VoidCallback? onTap;
+
+  @override
+  State<PressableScale> createState() => _PressableScaleState();
+}
+
+class _PressableScaleState extends State<PressableScale> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: _pressed ? 0.975 : 1,
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      child: InkWell(
+        borderRadius: widget.borderRadius,
+        onTap: widget.onTap,
+        onHighlightChanged: _setPressed,
+        child: widget.child,
+      ),
     );
   }
 }
@@ -63,10 +108,10 @@ class SceneCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
     return SizedBox(
       width: width,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(7),
+      child: PressableScale(
         onTap: () => context.push('/scenes/${scene.id}', extra: scene),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -74,19 +119,14 @@ class SceneCard extends StatelessWidget {
             AspectRatio(
               aspectRatio: 16 / 10,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(14),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     SceneImage(scene: scene, fallbackIndex: index),
                     Positioned(
-                      top: 8,
-                      left: 8,
-                      child: _QualityBadge(label: scene.qualityLabel),
-                    ),
-                    Positioned(
-                      top: 2,
-                      right: 2,
+                      top: 6,
+                      right: 6,
                       child: _FavoriteButton(sceneId: scene.id),
                     ),
                     if (showProgress && scene.progress > 0)
@@ -96,7 +136,9 @@ class SceneCard extends StatelessWidget {
                         bottom: 0,
                         child: LinearProgressIndicator(
                           value: scene.progress,
-                          minHeight: 3,
+                          minHeight: 4,
+                          color: tokens.progress,
+                          backgroundColor: Colors.white38,
                         ),
                       ),
                   ],
@@ -108,14 +150,23 @@ class SceneCard extends StatelessWidget {
               displayTitle ?? scene.displayTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Text(
-              '${scene.durationLabel} · ${scene.qualityLabel}',
+              '${scene.durationLabel} · ${scene.sizeLabel}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: StashColors.muted),
+              style: TextStyle(
+                color: tokens.textTertiary,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ],
         ),
@@ -124,38 +175,74 @@ class SceneCard extends StatelessWidget {
   }
 }
 
-class _FavoriteButton extends ConsumerWidget {
+class _FavoriteButton extends ConsumerStatefulWidget {
   const _FavoriteButton({required this.sceneId});
 
   final String sceneId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_FavoriteButton> createState() => _FavoriteButtonState();
+}
+
+class _FavoriteButtonState extends ConsumerState<_FavoriteButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _bounce = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  );
+  late final Animation<double> _scale = TweenSequence<double>([
+    TweenSequenceItem(tween: Tween(begin: 1, end: 1.22), weight: 45),
+    TweenSequenceItem(tween: Tween(begin: 1.22, end: 1.0), weight: 55),
+  ]).animate(CurvedAnimation(parent: _bounce, curve: Curves.easeOut));
+  bool? _wasFavorite;
+
+  @override
+  void dispose() {
+    _bounce.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
     final favorite = ref.watch(
       favoritesProvider.select(
-        (value) => value.asData?.value.contains(sceneId) ?? false,
+        (value) => value.asData?.value.contains(widget.sceneId) ?? false,
       ),
     );
-    return IconButton(
-      tooltip: favorite ? '取消收藏' : '收藏',
-      onPressed: () async {
-        final notifier = ref.read(favoritesProvider.notifier);
-        await notifier.toggle(sceneId);
-        if (notifier.saveFailed &&
-            context.mounted &&
-            notifier.lastError != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('收藏保存失败，已恢复：${notifier.lastError}')),
-          );
-        }
-      },
-      icon: Icon(
-        favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-        color: favorite ? StashColors.danger : Colors.white,
-      ),
-      style: IconButton.styleFrom(
-        backgroundColor: const Color(0x88090B0A),
-        minimumSize: const Size.square(34),
+    if (_wasFavorite != null && _wasFavorite != favorite) {
+      // Finite bounce only when the state actually changes after a tap.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _bounce.forward(from: 0);
+      });
+    }
+    _wasFavorite = favorite;
+    return ScaleTransition(
+      scale: _scale,
+      child: IconButton(
+        tooltip: favorite ? '取消收藏' : '收藏',
+        onPressed: () async {
+          final notifier = ref.read(favoritesProvider.notifier);
+          await notifier.toggle(widget.sceneId);
+          if (notifier.saveFailed &&
+              context.mounted &&
+              notifier.lastError != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('收藏保存失败，已恢复：${notifier.lastError}')),
+            );
+          }
+        },
+        icon: Icon(
+          favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          color: favorite ? const Color(0xFFFF9A94) : tokens.onPlayer,
+          size: 18,
+        ),
+        style: IconButton.styleFrom(
+          backgroundColor: const Color(0x6B0E1816),
+          minimumSize: const Size.square(34),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
       ),
     );
   }
@@ -163,6 +250,15 @@ class _FavoriteButton extends ConsumerWidget {
 
 /// Computes a card height that fits cover, title, metadata and the favorite
 /// button under the current width, column count and text scale.
+double sceneCardHeightForWidth(double cardWidth, BuildContext context) {
+  final cover = cardWidth / (16 / 10);
+  final scaler = MediaQuery.textScalerOf(context);
+  final titleHeight = scaler.scale(13) * 1.5;
+  final metaHeight = scaler.scale(11) * 1.5;
+  // Add a buffer for font metric rounding so the card never overflows.
+  return cover + 8 + titleHeight + 2 + metaHeight + 10;
+}
+
 double sceneCardExtent(
   BoxConstraints constraints,
   BuildContext context, {
@@ -172,12 +268,7 @@ double sceneCardExtent(
   final columns = sceneGridColumns(constraints.maxWidth);
   const spacing = 11.0;
   final cardWidth = (width - spacing * (columns - 1)) / columns;
-  final cover = cardWidth / (16 / 10);
-  final scaler = MediaQuery.textScalerOf(context);
-  final titleHeight = scaler.scale(13) * 1.25;
-  final metaHeight = scaler.scale(10) * 1.25;
-  // Add a 1px buffer for font metric rounding so the card never overflows.
-  return cover + 8 + titleHeight + 3 + metaHeight + 7;
+  return sceneCardHeightForWidth(cardWidth, context);
 }
 
 int sceneGridColumns(double width) => width >= 900
@@ -206,13 +297,13 @@ class SceneGrid extends StatelessWidget {
       builder: (context, constraints) {
         final columns = sceneGridColumns(constraints.maxWidth);
         return GridView.builder(
-          padding: padding ?? const EdgeInsets.fromLTRB(14, 8, 14, 28),
+          padding: padding ?? const EdgeInsets.fromLTRB(16, 8, 16, 28),
           shrinkWrap: shrinkWrap,
           physics: physics,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: 11,
-            mainAxisSpacing: 19,
+            mainAxisSpacing: 18,
             mainAxisExtent: sceneCardExtent(constraints, context),
           ),
           itemCount: scenes.length,
@@ -240,7 +331,7 @@ class SceneSliverGrid extends StatelessWidget {
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: sceneGridColumns(width),
             crossAxisSpacing: 11,
-            mainAxisSpacing: 19,
+            mainAxisSpacing: 18,
             mainAxisExtent: sceneCardExtent(
               BoxConstraints(maxWidth: width),
               context,
@@ -269,47 +360,43 @@ class EmptyState extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 42, color: StashColors.muted),
-          const SizedBox(height: 14),
-          Text(
-            title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: StashColors.muted),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final tokens = StashTokens.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Icon(icon, size: 34, color: tokens.primary),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: tokens.text,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
-}
-
-class _QualityBadge extends StatelessWidget {
-  const _QualityBadge({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: const Color(0xCC090C0A),
-      borderRadius: BorderRadius.circular(3),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      child: Text(
-        label,
-        style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w800),
-      ),
-    ),
-  );
+    );
+  }
 }

@@ -29,7 +29,8 @@ class _SceneCall {
 }
 
 class _FakeApi extends StashApiClient {
-  _FakeApi(this.serverId) : super(baseUrl: 'http://$serverId.test', apiKey: 'test');
+  _FakeApi(this.serverId)
+    : super(baseUrl: 'http://$serverId.test', apiKey: 'test');
   final String serverId;
   final calls = <_SceneCall>[];
 
@@ -74,10 +75,8 @@ Scene _scene(String id) => Scene(
   tags: const [],
 );
 
-ScenePage _page(List<String> ids, {int? total}) => ScenePage(
-  items: ids.map(_scene).toList(),
-  total: total ?? ids.length,
-);
+ScenePage _page(List<String> ids, {int? total}) =>
+    ScenePage(items: ids.map(_scene).toList(), total: total ?? ids.length);
 
 ServerSession _session(String id) => ServerSession(
   server: SavedServer(
@@ -140,39 +139,42 @@ void main() {
 
     tearDown(() => container.dispose());
 
-    test('changeFilter requeries from page one and keeps sort and direction', () async {
-      final sub = container.listen(libraryProvider, (_, _) {});
-      addTearDown(sub.close);
-      await _flush();
-      apiA.calls.first.completer.complete(_page(['1', '2'], total: 500));
-      await _flush();
+    test(
+      'changeFilter requeries from page one and keeps sort and direction',
+      () async {
+        final sub = container.listen(libraryProvider, (_, _) {});
+        addTearDown(sub.close);
+        await _flush();
+        apiA.calls.first.completer.complete(_page(['1', '2'], total: 500));
+        await _flush();
 
-      final controller = container.read(libraryProvider.notifier);
-      final sortFuture = controller.changeSort('title', 'ASC');
-      await _flush();
-      apiA.calls.last.completer.complete(_page(['a'], total: 10));
-      await sortFuture;
-      await _flush();
+        final controller = container.read(libraryProvider.notifier);
+        final sortFuture = controller.changeSort('title', 'ASC');
+        await _flush();
+        apiA.calls.last.completer.complete(_page(['a'], total: 10));
+        await sortFuture;
+        await _flush();
 
-      final filterFuture = controller.changeFilter(LibraryFilter.unwatched);
-      await _flush();
-      final call = apiA.calls.last;
-      expect(call.page, 1);
-      expect(call.sort, 'title');
-      expect(call.direction, 'ASC');
-      expect(call.sceneFilter, librarySceneFilter(LibraryFilter.unwatched));
+        final filterFuture = controller.changeFilter(LibraryFilter.unwatched);
+        await _flush();
+        final call = apiA.calls.last;
+        expect(call.page, 1);
+        expect(call.sort, 'title');
+        expect(call.direction, 'ASC');
+        expect(call.sceneFilter, librarySceneFilter(LibraryFilter.unwatched));
 
-      call.completer.complete(_page(['9', '10'], total: 2));
-      await filterFuture;
-      await _flush();
+        call.completer.complete(_page(['9', '10'], total: 2));
+        await filterFuture;
+        await _flush();
 
-      final state = container.read(libraryProvider).requireValue;
-      expect(state.filter, LibraryFilter.unwatched);
-      expect(state.items.map((s) => s.id), ['9', '10']);
-      expect(state.total, 2);
-      expect(state.sort, 'title');
-      expect(state.direction, 'ASC');
-    });
+        final state = container.read(libraryProvider).requireValue;
+        expect(state.filter, LibraryFilter.unwatched);
+        expect(state.items.map((s) => s.id), ['9', '10']);
+        expect(state.total, 2);
+        expect(state.sort, 'title');
+        expect(state.direction, 'ASC');
+      },
+    );
 
     test('changeSort keeps the active server filter', () async {
       final sub = container.listen(libraryProvider, (_, _) {});
@@ -202,133 +204,142 @@ void main() {
       expect(state.direction, 'DESC');
     });
 
-    test('late response from an old filter does not overwrite the new filter', () async {
-      final sub = container.listen(libraryProvider, (_, _) {});
-      addTearDown(sub.close);
-      await _flush();
-      apiA.calls.first.completer.complete(_page(['1', '2'], total: 4));
-      await _flush();
+    test(
+      'late response from an old filter does not overwrite the new filter',
+      () async {
+        final sub = container.listen(libraryProvider, (_, _) {});
+        addTearDown(sub.close);
+        await _flush();
+        apiA.calls.first.completer.complete(_page(['1', '2'], total: 4));
+        await _flush();
 
-      final controller = container.read(libraryProvider.notifier);
-      final oldFilter = controller.changeFilter(LibraryFilter.unwatched);
-      await _flush();
-      final staleCall = apiA.calls.last;
+        final controller = container.read(libraryProvider.notifier);
+        final oldFilter = controller.changeFilter(LibraryFilter.unwatched);
+        await _flush();
+        final staleCall = apiA.calls.last;
 
-      final newFilter = controller.changeFilter(LibraryFilter.ultraHd);
-      await _flush();
-      final currentCall = apiA.calls.last;
-      currentCall.completer.complete(_page(['9'], total: 1));
-      await newFilter;
-      await _flush();
+        final newFilter = controller.changeFilter(LibraryFilter.ultraHd);
+        await _flush();
+        final currentCall = apiA.calls.last;
+        currentCall.completer.complete(_page(['9'], total: 1));
+        await newFilter;
+        await _flush();
 
-      staleCall.completer.complete(_page(['1', '2', '3'], total: 100));
-      await oldFilter;
-      await _flush();
+        staleCall.completer.complete(_page(['1', '2', '3'], total: 100));
+        await oldFilter;
+        await _flush();
 
-      var state = container.read(libraryProvider).requireValue;
-      expect(state.filter, LibraryFilter.ultraHd);
-      expect(state.items.map((s) => s.id), ['9']);
-      expect(state.total, 1);
+        var state = container.read(libraryProvider).requireValue;
+        expect(state.filter, LibraryFilter.ultraHd);
+        expect(state.items.map((s) => s.id), ['9']);
+        expect(state.total, 1);
 
-      final failureFilter = controller.changeFilter(LibraryFilter.long);
-      await _flush();
-      final staleFailure = apiA.calls.last;
-      final latestFilter = controller.changeFilter(LibraryFilter.unwatched);
-      await _flush();
-      apiA.calls.last.completer.complete(_page(['7'], total: 1));
-      await latestFilter;
-      staleFailure.completer.completeError(StateError('stale filter'));
-      await failureFilter;
-      await _flush();
+        final failureFilter = controller.changeFilter(LibraryFilter.long);
+        await _flush();
+        final staleFailure = apiA.calls.last;
+        final latestFilter = controller.changeFilter(LibraryFilter.unwatched);
+        await _flush();
+        apiA.calls.last.completer.complete(_page(['7'], total: 1));
+        await latestFilter;
+        staleFailure.completer.completeError(StateError('stale filter'));
+        await failureFilter;
+        await _flush();
 
-      state = container.read(libraryProvider).requireValue;
-      expect(state.filter, LibraryFilter.unwatched);
-      expect(state.items.map((s) => s.id), ['7']);
-    });
+        state = container.read(libraryProvider).requireValue;
+        expect(state.filter, LibraryFilter.unwatched);
+        expect(state.items.map((s) => s.id), ['7']);
+      },
+    );
 
-    test('loadMore carries the filter and stale page responses are ignored', () async {
-      final sub = container.listen(libraryProvider, (_, _) {});
-      addTearDown(sub.close);
-      await _flush();
-      apiA.calls.first.completer.complete(_page(['1', '2'], total: 4));
-      await _flush();
+    test(
+      'loadMore carries the filter and stale page responses are ignored',
+      () async {
+        final sub = container.listen(libraryProvider, (_, _) {});
+        addTearDown(sub.close);
+        await _flush();
+        apiA.calls.first.completer.complete(_page(['1', '2'], total: 4));
+        await _flush();
 
-      final controller = container.read(libraryProvider.notifier);
-      final filterFuture = controller.changeFilter(LibraryFilter.ultraHd);
-      await _flush();
-      apiA.calls.last.completer.complete(_page(['4', '5'], total: 4));
-      await filterFuture;
-      await _flush();
+        final controller = container.read(libraryProvider.notifier);
+        final filterFuture = controller.changeFilter(LibraryFilter.ultraHd);
+        await _flush();
+        apiA.calls.last.completer.complete(_page(['4', '5'], total: 4));
+        await filterFuture;
+        await _flush();
 
-      final loadMore = controller.loadMore();
-      await _flush();
-      final pageCall = apiA.calls.last;
-      expect(pageCall.page, 2);
-      expect(pageCall.sceneFilter, librarySceneFilter(LibraryFilter.ultraHd));
-      pageCall.completer.complete(_page(['6', '7'], total: 4));
-      await loadMore;
-      await _flush();
+        final loadMore = controller.loadMore();
+        await _flush();
+        final pageCall = apiA.calls.last;
+        expect(pageCall.page, 2);
+        expect(pageCall.sceneFilter, librarySceneFilter(LibraryFilter.ultraHd));
+        pageCall.completer.complete(_page(['6', '7'], total: 4));
+        await loadMore;
+        await _flush();
 
-      var state = container.read(libraryProvider).requireValue;
-      expect(state.items.map((s) => s.id), ['4', '5', '6', '7']);
-      expect(state.page, 2);
-      expect(state.filter, LibraryFilter.ultraHd);
+        var state = container.read(libraryProvider).requireValue;
+        expect(state.items.map((s) => s.id), ['4', '5', '6', '7']);
+        expect(state.page, 2);
+        expect(state.filter, LibraryFilter.ultraHd);
 
-      // A page response started before switching filters must not leak in.
-      final switchFuture = controller.changeFilter(LibraryFilter.long);
-      await _flush();
-      apiA.calls.last.completer.complete(_page(['8'], total: 2));
-      await switchFuture;
-      await _flush();
+        // A page response started before switching filters must not leak in.
+        final switchFuture = controller.changeFilter(LibraryFilter.long);
+        await _flush();
+        apiA.calls.last.completer.complete(_page(['8'], total: 2));
+        await switchFuture;
+        await _flush();
 
-      final nextPage = controller.loadMore();
-      await _flush();
-      final stalePage = apiA.calls.last;
-      final again = controller.changeFilter(LibraryFilter.all);
-      await _flush();
-      apiA.calls.last.completer.complete(_page(['1'], total: 1));
-      await again;
-      stalePage.completer.complete(_page(['99'], total: 2));
-      await nextPage;
-      await _flush();
+        final nextPage = controller.loadMore();
+        await _flush();
+        final stalePage = apiA.calls.last;
+        final again = controller.changeFilter(LibraryFilter.all);
+        await _flush();
+        apiA.calls.last.completer.complete(_page(['1'], total: 1));
+        await again;
+        stalePage.completer.complete(_page(['99'], total: 2));
+        await nextPage;
+        await _flush();
 
-      state = container.read(libraryProvider).requireValue;
-      expect(state.filter, LibraryFilter.all);
-      expect(state.items.map((s) => s.id), ['1']);
-    });
+        state = container.read(libraryProvider).requireValue;
+        expect(state.filter, LibraryFilter.all);
+        expect(state.items.map((s) => s.id), ['1']);
+      },
+    );
 
-    test('switching servers resets filter and ignores old server filter responses', () async {
-      final sub = container.listen(libraryProvider, (_, _) {});
-      addTearDown(sub.close);
-      await _flush();
-      apiA.calls.first.completer.complete(_page(['1'], total: 1));
-      await _flush();
+    test(
+      'switching servers resets filter and ignores old server filter responses',
+      () async {
+        final sub = container.listen(libraryProvider, (_, _) {});
+        addTearDown(sub.close);
+        await _flush();
+        apiA.calls.first.completer.complete(_page(['1'], total: 1));
+        await _flush();
 
-      final controller = container.read(libraryProvider.notifier);
-      final pending = controller.changeFilter(LibraryFilter.unwatched);
-      await _flush();
-      final stale = apiA.calls.last;
+        final controller = container.read(libraryProvider.notifier);
+        final pending = controller.changeFilter(LibraryFilter.unwatched);
+        await _flush();
+        final stale = apiA.calls.last;
 
-      container.read(session.notifier).state = _session('b');
-      await _flush();
-      expect(apiB.calls, hasLength(1));
-      expect(apiB.calls.first.sceneFilter, isNull);
-      apiB.calls.first.completer.complete(_page(['b1'], total: 1));
-      await _flush();
+        container.read(session.notifier).state = _session('b');
+        await _flush();
+        expect(apiB.calls, hasLength(1));
+        expect(apiB.calls.first.sceneFilter, isNull);
+        apiB.calls.first.completer.complete(_page(['b1'], total: 1));
+        await _flush();
 
-      var state = container.read(libraryProvider).requireValue;
-      expect(state.filter, LibraryFilter.all);
-      expect(state.items.single.id, 'b1');
+        var state = container.read(libraryProvider).requireValue;
+        expect(state.filter, LibraryFilter.all);
+        expect(state.items.single.id, 'b1');
 
-      stale.completer.complete(_page(['a9'], total: 9));
-      await pending;
-      await _flush();
+        stale.completer.complete(_page(['a9'], total: 9));
+        await pending;
+        await _flush();
 
-      state = container.read(libraryProvider).requireValue;
-      expect(state.filter, LibraryFilter.all);
-      expect(state.items.single.id, 'b1');
-      expect(state.total, 1);
-    });
+        state = container.read(libraryProvider).requireValue;
+        expect(state.filter, LibraryFilter.all);
+        expect(state.items.single.id, 'b1');
+        expect(state.total, 1);
+      },
+    );
 
     test('refresh keeps the active filter', () async {
       final sub = container.listen(libraryProvider, (_, _) {});
@@ -373,7 +384,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            activeServerSessionProvider.overrideWith((ref) => ref.watch(session)),
+            activeServerSessionProvider.overrideWith(
+              (ref) => ref.watch(session),
+            ),
             stashApiProvider.overrideWith((ref) => api),
             scanProvider.overrideWith(_IdleScan.new),
           ],
@@ -388,11 +401,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      await tester.tap(find.byIcon(Icons.tune_rounded));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('筛选：不限'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('未观看'));
+      await tester.tap(find.widgetWithText(ChoiceChip, '未观看'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -405,61 +414,69 @@ void main() {
       await tester.pump();
       final retryCall = api.calls.last;
       expect(retryCall.page, 1);
-      expect(retryCall.sceneFilter, librarySceneFilter(LibraryFilter.unwatched));
+      expect(
+        retryCall.sceneFilter,
+        librarySceneFilter(LibraryFilter.unwatched),
+      );
       retryCall.completer.complete(_page(['7'], total: 3));
       await tester.pump();
       await tester.pump();
       expect(find.text('3 部视频'), findsOneWidget);
-      expect(find.text('未观看 · 添加时间'), findsOneWidget);
+      expect(find.text('未观看 · 添加时间 · 降序'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('shows server-filtered results and total without local filtering', (
-      tester,
-    ) async {
-      final api = _FakeApi('a');
-      final session = StateProvider<ServerSession?>((ref) => _session('a'));
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            activeServerSessionProvider.overrideWith((ref) => ref.watch(session)),
-            stashApiProvider.overrideWith((ref) => api),
-            scanProvider.overrideWith(_IdleScan.new),
-          ],
-          child: MaterialApp(
-            theme: buildStashTheme(),
-            home: const LibraryScreen(),
+    testWidgets(
+      'shows server-filtered results and total without local filtering',
+      (tester) async {
+        final api = _FakeApi('a');
+        final session = StateProvider<ServerSession?>((ref) => _session('a'));
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              activeServerSessionProvider.overrideWith(
+                (ref) => ref.watch(session),
+              ),
+              stashApiProvider.overrideWith((ref) => api),
+              scanProvider.overrideWith(_IdleScan.new),
+            ],
+            child: MaterialApp(
+              theme: buildStashTheme(),
+              home: const LibraryScreen(),
+            ),
           ),
-        ),
-      );
-      await tester.pump();
-      api.calls.first.completer.complete(_page(['1'], total: 120));
-      await tester.pump();
-      await tester.pump();
+        );
+        await tester.pump();
+        api.calls.first.completer.complete(_page(['1'], total: 120));
+        await tester.pump();
+        await tester.pump();
 
-      expect(find.text('120 部视频'), findsOneWidget);
+        expect(find.text('120 部视频'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.tune_rounded));
-      await tester.pumpAndSettle();
-      expect(find.text('筛选：不限'), findsOneWidget);
-      await tester.tap(find.text('筛选：不限'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('未观看'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+        expect(find.widgetWithText(ChoiceChip, '不限'), findsOneWidget);
+        expect(
+          tester
+              .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '不限'))
+              .selected,
+          isTrue,
+        );
+        await tester.tap(find.widgetWithText(ChoiceChip, '未观看'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
 
-      expect(api.calls, hasLength(2));
-      final call = api.calls.last;
-      expect(call.page, 1);
-      expect(call.sceneFilter, librarySceneFilter(LibraryFilter.unwatched));
+        expect(api.calls, hasLength(2));
+        final call = api.calls.last;
+        expect(call.page, 1);
+        expect(call.sceneFilter, librarySceneFilter(LibraryFilter.unwatched));
 
-      call.completer.complete(_page(['7'], total: 3));
-      await tester.pump();
-      await tester.pump();
+        call.completer.complete(_page(['7'], total: 3));
+        await tester.pump();
+        await tester.pump();
 
-      expect(find.text('3 部视频'), findsOneWidget);
-      expect(find.text('未观看 · 添加时间'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        expect(find.text('3 部视频'), findsOneWidget);
+        expect(find.text('未观看 · 添加时间 · 降序'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

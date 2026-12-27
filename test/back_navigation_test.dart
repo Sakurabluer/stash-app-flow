@@ -115,9 +115,7 @@ void main() {
           recommendedScenesProvider.overrideWith(
             (ref) async => const ScenePage(items: [], total: 0),
           ),
-          continueWatchingProvider.overrideWith(
-            (ref) async => const <Scene>[],
-          ),
+          continueWatchingProvider.overrideWith((ref) async => const <Scene>[]),
           featuredSceneProvider.overrideWith((ref) async => null),
           libraryProvider.overrideWith(_Library.new),
           favoriteScenesProvider.overrideWith(_FavoriteScenes.new),
@@ -187,9 +185,7 @@ void main() {
   }
 
   for (final label in const ['媒体库', '收藏', '全部', '设置']) {
-    testWidgets('点击底栏“$label”后未等页面构建立即系统返回，回到首页且不退出', (
-      tester,
-    ) async {
+    testWidgets('点击底栏“$label”后未等页面构建立即系统返回，回到首页且不退出', (tester) async {
       await pumpApp(tester);
       final nav = find.byType(NavigationBar);
       await tester.tap(find.descendant(of: nav, matching: find.text(label)));
@@ -205,9 +201,7 @@ void main() {
     });
   }
 
-  testWidgets('首页提示后点击底栏未等页面构建立即系统返回，仍回到首页且不退出', (
-    tester,
-  ) async {
+  testWidgets('首页提示后点击底栏未等页面构建立即系统返回，仍回到首页且不退出', (tester) async {
     await pumpApp(tester);
 
     await pressSystemBack(tester);
@@ -528,7 +522,7 @@ void main() {
     await settleExitPromptTimer(tester);
   });
 
-  testWidgets('“媒体库”根页打开筛选排序菜单后系统返回只关闭菜单', (tester) async {
+  testWidgets('“媒体库”根页打开排序弹层后系统返回只关闭弹层', (tester) async {
     await pumpApp(tester);
     final nav = find.byType(NavigationBar);
     await tester.tap(find.descendant(of: nav, matching: find.text('媒体库')));
@@ -537,17 +531,16 @@ void main() {
 
     // 等待媒体库列表/工具栏渲染。
     expect(find.text('0 部视频'), findsOneWidget);
-    expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '不限'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.tap(find.text('添加时间'));
     await tester.pumpAndSettle();
-    expect(find.text('筛选：不限'), findsOneWidget);
-    expect(find.text('排序：添加时间'), findsOneWidget);
+    expect(find.text('排序方式'), findsOneWidget);
 
-    // 第一次系统返回：只关闭菜单，仍在媒体库根页，不提示也不退出。
+    // 第一次系统返回：只关闭排序弹层，仍在媒体库根页，不提示也不退出。
     await pressSystemBack(tester);
     await tester.pumpAndSettle();
-    expect(find.text('筛选：不限'), findsNothing);
+    expect(find.text('排序方式'), findsNothing);
     expect(tester.widget<NavigationBar>(nav).selectedIndex, 1);
     expect(find.text('再按一次返回退出'), findsNothing);
     expect(systemPopCount, 0);
