@@ -94,10 +94,10 @@ class StashTokens extends ThemeExtension<StashTokens> {
     primaryContainer: Color(0xFFDCEDE7),
     secondary: Color(0xFF3F7D6E),
     progress: Color(0xFF2F8B78),
-    danger: Color(0xFFC0504A),
+    danger: Color(0xFFB2433D),
     text: Color(0xFF1B2421),
     textSecondary: Color(0xFF5D6B66),
-    textTertiary: Color(0xFF8A9691),
+    textTertiary: Color(0xFF65726D),
     outline: Color(0xFFC3CFC9),
     outlineSoft: Color(0xFFE0E8E4),
     playerBackground: Color(0xFF13211E),
@@ -214,10 +214,10 @@ const _lSurfaceStrong = Color(0xFFDCE5E1);
 const _lPrimary = Color(0xFF1E6B5C);
 const _lPrimaryContainer = Color(0xFFDCEDE7);
 const _lProgress = Color(0xFF2F8B78);
-const _lDanger = Color(0xFFC0504A);
+const _lDanger = Color(0xFFB2433D);
 const _lText = Color(0xFF1B2421);
 const _lTextSecondary = Color(0xFF5D6B66);
-const _lTextTertiary = Color(0xFF8A9691);
+const _lTextTertiary = Color(0xFF65726D);
 const _lOutline = Color(0xFFC3CFC9);
 const _lOutlineSoft = Color(0xFFE0E8E4);
 const _dSurface = Color(0xFF1C2C29);
@@ -240,7 +240,7 @@ const _lightScheme = ColorScheme(
   onSecondaryContainer: Color(0xFF123F36),
   tertiary: Color(0xFF2F8B78),
   onTertiary: Color(0xFFFFFFFF),
-  error: Color(0xFFC0504A),
+  error: Color(0xFFB2433D),
   onError: Color(0xFFFFFFFF),
   surface: Color(0xFFFFFFFF),
   onSurface: Color(0xFF1B2421),

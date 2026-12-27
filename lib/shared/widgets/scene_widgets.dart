@@ -19,17 +19,27 @@ class SceneImage extends ConsumerWidget {
   final BoxFit fit;
   final int fallbackIndex;
 
-  static const _fallbackColors = [
+  static const _lightFallbackColors = [
     Color(0xFFDCE5E1),
     Color(0xFFD4E4DE),
     Color(0xFFE2E9E4),
     Color(0xFFD9E2DF),
   ];
 
+  static const _darkFallbackColors = [
+    Color(0xFF1C2C29),
+    Color(0xFF223430),
+    Color(0xFF1E3B35),
+    Color(0xFF2C403B),
+  ];
+
   Widget _fallback(BuildContext context) {
     final tokens = StashTokens.of(context);
+    final colors = Theme.of(context).brightness == Brightness.dark
+        ? _darkFallbackColors
+        : _lightFallbackColors;
     return ColoredBox(
-      color: _fallbackColors[fallbackIndex % _fallbackColors.length],
+      color: colors[fallbackIndex % colors.length],
       child: Center(
         child: Icon(Icons.movie_outlined, size: 34, color: tokens.textTertiary),
       ),
@@ -195,6 +205,7 @@ class _FavoriteButtonState extends ConsumerState<_FavoriteButton>
     TweenSequenceItem(tween: Tween(begin: 1.22, end: 1.0), weight: 55),
   ]).animate(CurvedAnimation(parent: _bounce, curve: Curves.easeOut));
   bool? _wasFavorite;
+  bool _tapped = false;
 
   @override
   void dispose() {
@@ -210,18 +221,20 @@ class _FavoriteButtonState extends ConsumerState<_FavoriteButton>
         (value) => value.asData?.value.contains(widget.sceneId) ?? false,
       ),
     );
-    if (_wasFavorite != null && _wasFavorite != favorite) {
-      // Finite bounce only when the state actually changes after a tap.
+    if (_wasFavorite != null && _wasFavorite != favorite && _tapped) {
+      // 只在用户点击触发收藏状态变化时播放一次有限弹跳，异步加载完成不弹。
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _bounce.forward(from: 0);
       });
     }
+    _tapped = false;
     _wasFavorite = favorite;
     return ScaleTransition(
       scale: _scale,
       child: IconButton(
         tooltip: favorite ? '取消收藏' : '收藏',
         onPressed: () async {
+          _tapped = true;
           final notifier = ref.read(favoritesProvider.notifier);
           await notifier.toggle(widget.sceneId);
           if (notifier.saveFailed &&
@@ -362,39 +375,49 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = StashTokens.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: tokens.primaryContainer,
-                shape: BoxShape.circle,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Icon(icon, size: 34, color: tokens.primary),
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: constraints.hasBoundedHeight ? constraints.maxHeight : 0,
+          ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.primaryContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Icon(icon, size: 34, color: tokens.primary),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: tokens.text,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: tokens.text,
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: tokens.textSecondary, fontSize: 13),
-            ),
-          ],
+          ),
         ),
       ),
     );

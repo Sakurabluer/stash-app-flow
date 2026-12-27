@@ -354,7 +354,7 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
         .firstOrNull;
     return _DarkShell(
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: StashTokens.dark.playerBackground,
         appBar: AppBar(
           title: Text(
             current.title,
@@ -362,7 +362,9 @@ class _DirectoryImageViewerState extends ConsumerState<DirectoryImageViewer> {
             overflow: TextOverflow.ellipsis,
           ),
           bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(24),
+            preferredSize: Size.fromHeight(
+              MediaQuery.textScalerOf(context).scale(12) * 1.5 + 10,
+            ),
             child: Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text('${_position + 1} / ${data.total}'),

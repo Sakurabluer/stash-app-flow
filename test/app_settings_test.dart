@@ -18,6 +18,7 @@ import 'package:stash_mobile/shared/models/scene.dart';
 import 'package:stash_mobile/shared/providers.dart';
 
 import 'dart:io';
+import 'dart:math' as math;
 
 class _Server extends ServerSessionController {
   @override
@@ -276,6 +277,79 @@ void main() {
     await tester.pump();
     final context = tester.element(find.byType(NavigationBar));
     expect(MediaQuery.textScalerOf(context).scale(10), closeTo(13, 0.001));
+  });
+  testWidgets('cache clear failure resets loading state and allows retry', (
+    tester,
+  ) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          serverSessionProvider.overrideWith(_Server.new),
+          appFontScaleProvider.overrideWith(_FixedScale.new),
+          imageCacheClearerProvider.overrideWithValue(() async {
+            calls++;
+            if (calls == 1) throw StateError('disk locked');
+            return const ImageCacheClearResult(diskCleared: true);
+          }),
+        ],
+        child: MaterialApp(
+          theme: buildStashTheme(),
+          home: const SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清理图片缓存'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('清理图片缓存失败'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.tap(find.text('清理图片缓存'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+    expect(find.text('图片缓存已清理'), findsOneWidget);
+  });
+
+  test('light theme secondary text and danger contrast meet 4.5:1', () {
+    double luminance(Color c) {
+      double channel(double v) => v <= 0.03928
+          ? v / 12.92
+          : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+      return 0.2126 * channel(c.r) +
+          0.7152 * channel(c.g) +
+          0.0722 * channel(c.b);
+    }
+
+    double contrast(Color a, Color b) {
+      final la = luminance(a);
+      final lb = luminance(b);
+      final hi = la > lb ? la : lb;
+      final lo = la > lb ? lb : la;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    const tokens = StashTokens.light;
+    for (final bg in [tokens.background, tokens.surface]) {
+      expect(contrast(tokens.text, bg), greaterThanOrEqualTo(4.5));
+      expect(contrast(tokens.textSecondary, bg), greaterThanOrEqualTo(4.5));
+      expect(contrast(tokens.textTertiary, bg), greaterThanOrEqualTo(4.5));
+      expect(contrast(tokens.danger, bg), greaterThanOrEqualTo(4.5));
+    }
+  });
+
+  test('user font scale choice wins over late initial load', () async {
+    SharedPreferences.setMockInitialValues({appFontScaleKey: 1.0});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final sub = container.listen(appFontScaleProvider, (_, _) {});
+    addTearDown(sub.close);
+    await container.read(appFontScaleProvider.notifier).setScale(1.3);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(appFontScaleProvider), 1.3);
   });
 }
 

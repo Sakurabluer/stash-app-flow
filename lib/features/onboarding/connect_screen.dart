@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/errors.dart';
 import '../../core/server/server_session.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
@@ -69,12 +70,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     }
   }
 
-  String _friendlyError(Object error) {
-    final message = error.toString();
-    return message.startsWith('Exception: ')
-        ? message.substring('Exception: '.length)
-        : message;
-  }
+  String _friendlyError(Object error) => friendlyError(error);
 
   @override
   Widget build(BuildContext context) {

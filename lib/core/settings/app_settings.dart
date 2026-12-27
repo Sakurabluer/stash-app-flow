@@ -23,8 +23,13 @@ final appFontScaleProvider = NotifierProvider<AppFontScaleController, double>(
 );
 
 class AppFontScaleController extends Notifier<double> {
+  bool _userModified = false;
+  bool _disposed = false;
+
   @override
   double build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
     Future.microtask(_load);
     return 1.0;
   }
@@ -33,7 +38,8 @@ class AppFontScaleController extends Notifier<double> {
     try {
       final preferences = await SharedPreferences.getInstance();
       final stored = normalizeAppFontScale(preferences.get(appFontScaleKey));
-      if (stored != state) state = stored;
+      // 用户在读取完成前已主动修改时以用户选择为准。
+      if (!_disposed && !_userModified && stored != state) state = stored;
     } catch (_) {
       // 测试或存储不可用时保持默认标准字号。
     }
@@ -42,6 +48,7 @@ class AppFontScaleController extends Notifier<double> {
   Future<void> setScale(double value) async {
     final normalized = normalizeAppFontScale(value);
     if (normalized == state) return;
+    _userModified = true;
     state = normalized;
     try {
       final preferences = await SharedPreferences.getInstance();

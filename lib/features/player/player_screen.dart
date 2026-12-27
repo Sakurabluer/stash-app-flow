@@ -721,7 +721,7 @@ class _PlayerViewState extends State<_PlayerView> {
         .clamp(0, timelineDuration.inMilliseconds)
         .toDouble();
 
-    final tokens = StashTokens.of(context);
+    const tokens = StashTokens.dark;
     return Theme(
       data: buildStashDarkTheme(),
       child: Scaffold(

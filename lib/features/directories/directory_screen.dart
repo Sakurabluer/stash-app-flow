@@ -671,7 +671,10 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
           ).substring(base.length).replaceFirst(RegExp(r'^/'), '')
         : parent;
     return SizedBox(
-      height: 32,
+      height: math.max(
+        32.0,
+        MediaQuery.textScalerOf(context).scale(11) * 1.5 + 10,
+      ),
       child: TextButton.icon(
         onPressed: () => context.push(_directoryLocation(parent)),
         style: TextButton.styleFrom(
@@ -697,7 +700,8 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
   List<Widget> _videoSlivers(DirectoryState state) {
     final tokens = StashTokens.of(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final currentLabelHeight = scaler.scale(11) * 1.3 + 4;
+    final currentLabelHeight = scaler.scale(11) * 1.5 + 6;
+    final actionHeight = math.max(32.0, scaler.scale(12.5) * 1.5 + 10);
     return [
       SliverToBoxAdapter(
         child: Padding(
@@ -771,8 +775,8 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                 crossAxisCount: columns,
                 mainAxisExtent:
                     cardExtent +
-                    32 +
-                    (widget.recursive ? 32 : 0) +
+                    actionHeight +
+                    (widget.recursive ? actionHeight : 0) +
                     currentLabelHeight +
                     8,
                 crossAxisSpacing: 11,
@@ -814,7 +818,7 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
                     ),
                     if (widget.recursive) _sourceButton(file),
                     SizedBox(
-                      height: 32,
+                      height: actionHeight,
                       child: TextButton.icon(
                         onPressed: scene.streamUrl.isEmpty
                             ? null
@@ -935,7 +939,15 @@ class _DirectoryBrowserState extends ConsumerState<DirectoryBrowser> {
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
                 mainAxisExtent:
-                    width * 1.05 + textHeight + (widget.recursive ? 32 : 0),
+                    width * 1.05 +
+                    textHeight +
+                    (widget.recursive
+                        ? math.max(
+                            32.0,
+                            MediaQuery.textScalerOf(context).scale(11) * 1.5 +
+                                10,
+                          )
+                        : 0),
                 crossAxisSpacing: 11,
                 mainAxisSpacing: 16,
               ),

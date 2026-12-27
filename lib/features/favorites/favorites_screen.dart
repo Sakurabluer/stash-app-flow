@@ -70,7 +70,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
             child: Center(
               child: Text(
                 favorites.asData?.value.items.isNotEmpty == true
-                    ? '${favorites.asData!.value.items.length} 部视频'
+                    ? '${favorites.asData!.value.totalIds} 部视频'
                     : '',
                 style: TextStyle(
                   color: StashTokens.of(context).textTertiary,
@@ -116,7 +116,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
               EmptyState(
                 icon: Icons.cloud_off_rounded,
                 title: '收藏加载失败',
-                message: state.loadMoreError!,
+                message: friendlyError(state.loadMoreError),
               ),
               TextButton(
                 onPressed: () =>
@@ -153,7 +153,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
             child: Text(
-              '下拉刷新，点封面上的心形可取消收藏',
+              '点封面上的心形可取消收藏',
               style: TextStyle(color: tokens.textTertiary, fontSize: 11.5),
             ),
           ),
@@ -164,7 +164,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: Row(
                 children: [
-                  Expanded(child: Text(state.loadMoreError!)),
+                  Expanded(child: Text(friendlyError(state.loadMoreError))),
                   TextButton(
                     onPressed: () => ref
                         .read(favoriteScenesProvider.notifier)

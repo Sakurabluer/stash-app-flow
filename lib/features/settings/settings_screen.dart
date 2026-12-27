@@ -68,12 +68,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _clearCache() async {
     if (_clearingCache) return;
     setState(() => _clearingCache = true);
-    final result = await ref.read(imageCacheClearerProvider)();
-    if (!mounted) return;
-    setState(() => _clearingCache = false);
-    _showMessage(
-      result.diskCleared ? '图片缓存已清理' : '内存图片缓存已清理，磁盘缓存清理失败：${result.error}',
-    );
+    try {
+      final result = await ref.read(imageCacheClearerProvider)();
+      if (!mounted) return;
+      _showMessage(
+        result.diskCleared
+            ? '图片缓存已清理'
+            : '内存图片缓存已清理，磁盘缓存清理失败：${friendlyError(result.error)}',
+      );
+    } catch (error) {
+      if (mounted) _showMessage('清理图片缓存失败：${friendlyError(error)}');
+    } finally {
+      if (mounted) setState(() => _clearingCache = false);
+    }
   }
 
   Future<void> _chooseFontScale(double current) async {

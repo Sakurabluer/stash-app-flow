@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/network/stash_api_client.dart';
+import '../core/errors.dart';
 import '../core/server/server_session.dart';
 import 'models/scene.dart';
 import 'models/tag_media.dart';
@@ -494,7 +495,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
       if (generation != _generation || serverId != _serverId) return;
       final latest = state.asData?.value ?? current;
       state = AsyncData(
-        latest.copyWith(isLoadingMore: false, loadMoreError: error.toString()),
+        latest.copyWith(isLoadingMore: false, loadMoreError: friendlyError(error)),
       );
     }
   }

@@ -86,12 +86,25 @@ class _TagListScreenState extends ConsumerState<TagListScreen> {
                     })
                     .toList(growable: false);
                 if (filtered.isEmpty) {
-                  return EmptyState(
-                    icon: Icons.sell_outlined,
-                    title: normalizedQuery.isEmpty ? '暂无$title' : '没有匹配的标签',
-                    message: normalizedQuery.isEmpty
-                        ? '在 Stash Server 中为媒体添加标签后会显示在这里。'
-                        : '更换关键词后再试。',
+                  return RefreshIndicator(
+                    onRefresh: () => ref.refresh(tagsProvider.future),
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: 420,
+                          child: EmptyState(
+                            icon: Icons.sell_outlined,
+                            title: normalizedQuery.isEmpty
+                                ? '暂无$title'
+                                : '没有匹配的标签',
+                            message: normalizedQuery.isEmpty
+                                ? '在 Stash Server 中为媒体添加标签后会显示在这里。'
+                                : '更换关键词后再试。',
+                          ),
+                        ),
+                      ],
+                    ),
                   );
                 }
                 return RefreshIndicator(
@@ -237,10 +250,12 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
   String? _imageError;
   String _searchQuery = '';
   Timer? _searchTimer;
+  String? _serverId;
 
   @override
   void initState() {
     super.initState();
+    _serverId = ref.read(activeServerSessionProvider)?.id;
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadInitial());
   }
@@ -291,6 +306,7 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
     }
     final api = ref.read(stashApiProvider);
     if (api == null) return;
+    final serverId = _serverId;
     final requestQuery = _searchQuery;
     setState(() {
       _loadingScenes = true;
@@ -309,14 +325,18 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
         tagId: widget.tagId,
         query: requestQuery,
       );
-      if (!mounted || requestQuery != _searchQuery) return;
+      if (!mounted ||
+          requestQuery != _searchQuery ||
+          ref.read(activeServerSessionProvider)?.id != serverId) {
+        return;
+      }
       setState(() {
         _scenePage = page;
         _sceneTotal = result.total;
         _scenes.addAll(result.items);
       });
     } catch (error) {
-      if (mounted) setState(() => _sceneError = error.toString());
+      if (mounted) setState(() => _sceneError = friendlyError(error));
     } finally {
       if (mounted) {
         setState(() => _loadingScenes = false);
@@ -331,6 +351,7 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
     }
     final api = ref.read(stashApiProvider);
     if (api == null) return;
+    final serverId = _serverId;
     final requestQuery = _searchQuery;
     setState(() {
       _loadingImages = true;
@@ -349,14 +370,18 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
         tagId: widget.tagId,
         query: requestQuery,
       );
-      if (!mounted || requestQuery != _searchQuery) return;
+      if (!mounted ||
+          requestQuery != _searchQuery ||
+          ref.read(activeServerSessionProvider)?.id != serverId) {
+        return;
+      }
       setState(() {
         _imagePage = page;
         _imageTotal = result.total;
         _images.addAll(result.items);
       });
     } catch (error) {
-      if (mounted) setState(() => _imageError = error.toString());
+      if (mounted) setState(() => _imageError = friendlyError(error));
     } finally {
       if (mounted) {
         setState(() => _loadingImages = false);
@@ -625,6 +650,9 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
   final Map<String, int> _resetTokens = <String, int>{};
 
   bool get _pageLocked => _pageZoomed || _pageMultiTouch;
+
+  double _countHeight(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(12) * 1.5 + 10;
   bool get _hasMore => _items.length < _total;
 
   int _resetTokenFor(String id) => _resetTokens[id] ?? 0;
@@ -682,12 +710,14 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
         tagId: widget.tagId,
         query: widget.query,
       );
-      if (!mounted ||
-          generation != _generation ||
-          ref.read(activeServerSessionProvider)?.id != serverId) {
+      if (!mounted || generation != _generation) return;
+      if (ref.read(activeServerSessionProvider)?.id != serverId) {
+        // 切服后丢弃响应并复位加载状态，切回原服务器时仍可继续加载。
+        setState(() => _loadingMore = false);
         return;
       }
       final seen = _items.map((item) => item.id).toSet();
+      final wasAtTail = _position >= _items.length;
       setState(() {
         _items = [
           ..._items,
@@ -696,21 +726,48 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
         _total = result.total;
         _page += 1;
         _loadingMore = false;
+        if (wasAtTail && _items.isNotEmpty) {
+          // 尾部加载页被追加的图片替换后同步当前页与标题。
+          _position = _items.length - 1;
+          _visibleId = _items[_position].id;
+          _pageZoomed = false;
+          _pageMultiTouch = false;
+        }
       });
     } catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {
         _loadingMore = false;
-        _error = error.toString();
+        _error = friendlyError(error);
       });
     }
   }
 
   Future<void> _move(int delta) async {
     if (_pages == null) return;
+    final serverId = _serverId;
+    if (_position >= _items.length) {
+      // 当前停在尾部加载页，继续等待加载完成后前进。
+      if (_hasMore) await _loadMore();
+      if (!mounted || _pages == null) return;
+      final target = delta > 0 ? _items.length - 1 : _items.length - 2;
+      if (target < 0 || target >= _items.length) return;
+      if (_pages!.hasClients) {
+        await _pages!.animateToPage(
+          target,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+      return;
+    }
     final next = _position + delta;
     if (next >= _items.length && _hasMore) await _loadMore();
-    if (!mounted || _pages == null) return;
+    if (!mounted ||
+        _pages == null ||
+        ref.read(activeServerSessionProvider)?.id != serverId) {
+      return;
+    }
     if (next < 0 || next >= _items.length) return;
     final fromId = _position >= 0 && _position < _items.length
         ? _items[_position].id
@@ -722,6 +779,7 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
         _pageMultiTouch = false;
       });
     }
+    if (!_pages!.hasClients) return;
     await _pages!.animateToPage(
       next,
       duration: const Duration(milliseconds: 180),
@@ -731,6 +789,13 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
 
   @override
   Widget build(BuildContext context) {
+    return Theme(
+      data: buildStashDarkTheme(),
+      child: Builder(builder: _buildViewer),
+    );
+  }
+
+  Widget _buildViewer(BuildContext context) {
     final tokens = StashTokens.of(context);
     if (ref.watch(activeServerSessionProvider)?.id != _serverId) {
       return Scaffold(
@@ -744,8 +809,9 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
         body: const Center(child: Text('此范围已没有图片，请返回刷新。')),
       );
     }
-    _position = _position.clamp(0, _items.length - 1);
-    final current = _items[_position];
+    final atTail = _hasMore && _position >= _items.length;
+    if (!atTail) _position = _position.clamp(0, _items.length - 1);
+    final current = _items[atTail ? _items.length - 1 : _position];
     if (_visibleId != current.id) {
       final previous = _visibleId;
       _visibleId = current.id;
@@ -763,7 +829,7 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
           overflow: TextOverflow.ellipsis,
         ),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(24),
+          preferredSize: Size.fromHeight(_countHeight(context)),
           child: Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
@@ -782,7 +848,12 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
         physics: _pageLocked ? const NeverScrollableScrollPhysics() : null,
         itemCount: _items.length + (showTail ? 1 : 0),
         onPageChanged: (index) {
-          if (index >= _items.length) return;
+          if (index >= _items.length) {
+            // 停在尾部加载页时保留可见的最后一张并触发加载。
+            setState(() => _position = index);
+            _loadMore();
+            return;
+          }
           final fromId = _visibleId;
           final nextId = _items[index].id;
           setState(() {
@@ -831,7 +902,10 @@ class _TagImageViewerState extends ConsumerState<TagImageViewer> {
                 label: const Text('上一张'),
               ),
               TextButton.icon(
-                onPressed: _position < _items.length - 1 || _hasMore
+                onPressed:
+                    _position < _items.length - 1 ||
+                        _hasMore ||
+                        _position >= _items.length
                     ? () => _move(1)
                     : null,
                 icon: const Icon(Icons.chevron_right),

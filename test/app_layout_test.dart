@@ -13,10 +13,12 @@ import 'package:stash_mobile/features/home/home_screen.dart';
 import 'package:stash_mobile/features/library/library_screen.dart';
 import 'package:stash_mobile/features/scanning/scan_provider.dart';
 import 'package:stash_mobile/features/scene_detail/scene_detail_screen.dart';
+import 'package:stash_mobile/features/settings/settings_screen.dart';
 import 'package:stash_mobile/features/tags/tag_browsing_screens.dart';
 import 'package:stash_mobile/shared/models/scene.dart';
 import 'package:stash_mobile/shared/models/tag_media.dart';
 import 'package:stash_mobile/shared/providers.dart';
+import 'package:stash_mobile/shared/widgets/image_widgets.dart';
 
 class _Scan extends ScanController {
   @override
@@ -39,6 +41,25 @@ class _Favorites extends FavoriteScenesController {
   @override
   Future<FavoriteScenesState> build() async =>
       FavoriteScenesState(items: List.generate(4, _scene), totalIds: 4);
+}
+
+class _Directory extends DirectoryController {
+  @override
+  DirectoryState build() => DirectoryState(
+    loading: false,
+    index: DirectoryIndex(
+      videos: const {},
+      scanRoots: const ['/media'],
+      updatedAt: DateTime.utc(2026),
+      folders: const [ServerFolder(id: '1', path: '/media')],
+    ),
+  );
+}
+
+class _Images extends DirectoryImagesController {
+  @override
+  Future<DirectoryImagesState> build(DirectoryImageQuery arg) async =>
+      const DirectoryImagesState(items: [], total: 0, offset: 0);
 }
 
 Scene _scene(int index) => Scene.fromJson({
@@ -73,6 +94,15 @@ ServerSession _session() => const ServerSession(
     tagCount: 2,
   ),
   apiKey: 'test-only',
+);
+
+const _image = StashImage(
+  id: 'i1',
+  title: '图片',
+  thumbnailUrl: '',
+  imageUrl: '',
+  width: 640,
+  height: 480,
 );
 
 void main() {
@@ -123,7 +153,7 @@ void main() {
   );
 
   for (final size in const [Size(360, 800), Size(880, 412)]) {
-    for (final scale in const [1.0, 1.5]) {
+    for (final scale in const [1.0, 1.5, 1.95]) {
       testWidgets(
         'screens fit ${size.width.toInt()}x${size.height.toInt()} at ${scale}x',
         (tester) async {
@@ -139,6 +169,14 @@ void main() {
             SceneDetailScreen(sceneId: '0', initialScene: _scene(0)),
             const TagListScreen(sceneCategoriesOnly: false),
             const DirectoryScreen(path: '/media'),
+            const DirectoryScreen(path: '/media', recursive: true),
+            const TagMediaScreen(
+              tagId: 't1',
+              tagName: '示例标签一',
+              scenesOnly: false,
+            ),
+            const SettingsScreen(),
+            const SingleImageViewer(image: _image),
           ];
           for (final target in screens) {
             await tester.pumpWidget(const SizedBox.shrink());
@@ -155,23 +193,4 @@ void main() {
       );
     }
   }
-}
-
-class _Directory extends DirectoryController {
-  @override
-  DirectoryState build() => DirectoryState(
-    loading: false,
-    index: DirectoryIndex(
-      videos: const {},
-      scanRoots: const ['/media'],
-      updatedAt: DateTime.utc(2026),
-      folders: const [ServerFolder(id: '1', path: '/media')],
-    ),
-  );
-}
-
-class _Images extends DirectoryImagesController {
-  @override
-  Future<DirectoryImagesState> build(DirectoryImageQuery arg) async =>
-      const DirectoryImagesState(items: [], total: 0, offset: 0);
 }

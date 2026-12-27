@@ -75,7 +75,7 @@ class _SceneDetail extends ConsumerWidget {
           SliverAppBar(
             pinned: true,
             expandedHeight: 326,
-            backgroundColor: tokens.background,
+            backgroundColor: tokens.playerBackground,
             surfaceTintColor: Colors.transparent,
             foregroundColor: tokens.onPlayer,
             flexibleSpace: FlexibleSpaceBar(
