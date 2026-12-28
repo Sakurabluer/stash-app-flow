@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -126,15 +128,20 @@ class _HomeContent extends StatelessWidget {
         ],
       );
     }
-    final hero =
-        featuredScene ??
-        scenes.firstOrNull ??
-        continuingScenes.firstOrNull ??
-        recommendedScenes.firstOrNull;
+    final heroCandidates = recommendedScenes.isNotEmpty
+        ? recommendedScenes
+        : <Scene>[
+            ?featuredScene,
+            ?scenes.firstOrNull,
+            ?continuingScenes.firstOrNull,
+          ].take(1).toList();
     return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
-        if (hero != null) SliverToBoxAdapter(child: _Hero(scene: hero)),
+        if (heroCandidates.isNotEmpty)
+          SliverToBoxAdapter(
+            child: _HeroCarousel(scenes: heroCandidates),
+          ),
         if (continuingScenes.isNotEmpty)
           SliverToBoxAdapter(
             child: _MediaRail(
@@ -158,6 +165,76 @@ class _HomeContent extends StatelessWidget {
         const SliverToBoxAdapter(child: SizedBox(height: 28)),
       ],
     );
+  }
+}
+
+/// 每 5 秒在“随机发现”场景之间轮换首页大卡片。
+class _HeroCarousel extends StatefulWidget {
+  const _HeroCarousel({required this.scenes});
+
+  final List<Scene> scenes;
+
+  @override
+  State<_HeroCarousel> createState() => _HeroCarouselState();
+}
+
+class _HeroCarouselState extends State<_HeroCarousel> {
+  static const _interval = Duration(seconds: 5);
+  Timer? _timer;
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _restartTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HeroCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldIds = oldWidget.scenes.map((s) => s.id).toList(growable: false);
+    final newIds = widget.scenes.map((s) => s.id).toList(growable: false);
+    final changed =
+        oldIds.length != newIds.length ||
+        List.generate(
+          newIds.length,
+          (i) => oldIds[i] != newIds[i],
+        ).any((different) => different);
+    if (changed) {
+      _index = 0;
+      _restartTimer();
+    } else if (_index >= widget.scenes.length) {
+      _index = 0;
+    }
+  }
+
+  void _restartTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (widget.scenes.length <= 1) return;
+    _timer = Timer.periodic(_interval, (_) {
+      if (!mounted || widget.scenes.length <= 1) return;
+      setState(() => _index = (_index + 1) % widget.scenes.length);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = TickerMode.valuesOf(context).enabled;
+    if (active && _timer == null && widget.scenes.length > 1) {
+      _restartTimer();
+    } else if (!active && _timer != null) {
+      _timer?.cancel();
+      _timer = null;
+    }
+    final index = _index.clamp(0, widget.scenes.length - 1);
+    return _Hero(scene: widget.scenes[index]);
   }
 }
 

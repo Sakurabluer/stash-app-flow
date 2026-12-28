@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -331,31 +333,37 @@ class SceneGrid extends StatelessWidget {
 /// Lazily built sliver grid of [SceneCard]s for use inside a [CustomScrollView].
 /// The caller is responsible for outer padding via [SliverPadding].
 class SceneSliverGrid extends StatelessWidget {
-  const SceneSliverGrid({super.key, required this.scenes});
+  const SceneSliverGrid({
+    super.key,
+    required this.scenes,
+    this.crossAxisExtent,
+  });
 
   final List<Scene> scenes;
 
+  /// Width available to the grid after outer horizontal padding. Passing it
+  /// avoids a sliver layout builder that would rebuild on every scroll frame.
+  final double? crossAxisExtent;
+
   @override
   Widget build(BuildContext context) {
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.crossAxisExtent;
-        return SliverGrid.builder(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: sceneGridColumns(width),
-            crossAxisSpacing: 11,
-            mainAxisSpacing: 18,
-            mainAxisExtent: sceneCardExtent(
-              BoxConstraints(maxWidth: width),
-              context,
-              horizontalPadding: 0,
-            ),
-          ),
-          itemCount: scenes.length,
-          itemBuilder: (_, index) =>
-              SceneCard(scene: scenes[index], index: index),
-        );
-      },
+    final width = math.max(
+      0.0,
+      crossAxisExtent ?? (MediaQuery.sizeOf(context).width - 32),
+    );
+    return SliverGrid.builder(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: sceneGridColumns(width),
+        crossAxisSpacing: 11,
+        mainAxisSpacing: 18,
+        mainAxisExtent: sceneCardExtent(
+          BoxConstraints(maxWidth: width),
+          context,
+          horizontalPadding: 0,
+        ),
+      ),
+      itemCount: scenes.length,
+      itemBuilder: (_, index) => SceneCard(scene: scenes[index], index: index),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -147,64 +148,72 @@ class _SearchResultsState extends State<_SearchResults> {
         message: '没有与“${widget.query}”匹配的视频。',
       );
     }
-    return CustomScrollView(
-      controller: _scroll,
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '找到 ${page.total} 部视频',
-                style: TextStyle(
-                  color: tokens.textTertiary,
-                  fontSize: 11.5,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          sliver: SceneSliverGrid(scenes: page.items),
-        ),
-        if (page.loadingMore)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(18),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          ),
-        if (page.error != null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  Text('加载失败：${page.error}'),
-                  TextButton(
-                    onPressed: widget.onRetry,
-                    child: const Text('重试加载下一页'),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final gridWidth = math.max(0.0, constraints.maxWidth - 32);
+        return CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '找到 ${page.total} 部视频',
+                    style: TextStyle(
+                      color: tokens.textTertiary,
+                      fontSize: 11.5,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ],
-              ),
-            ),
-          ),
-        if (page.hasMore && !page.loadingMore && page.error == null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-              child: Center(
-                child: TextButton(
-                  onPressed: widget.onLoadMore,
-                  child: const Text('加载更多'),
                 ),
               ),
             ),
-          ),
-      ],
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              sliver: SceneSliverGrid(
+                scenes: page.items,
+                crossAxisExtent: gridWidth,
+              ),
+            ),
+            if (page.loadingMore)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
+            if (page.error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      Text('加载失败：${page.error}'),
+                      TextButton(
+                        onPressed: widget.onRetry,
+                        child: const Text('重试加载下一页'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (page.hasMore && !page.loadingMore && page.error == null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                  child: Center(
+                    child: TextButton(
+                      onPressed: widget.onLoadMore,
+                      child: const Text('加载更多'),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

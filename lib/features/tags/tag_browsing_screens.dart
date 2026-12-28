@@ -516,92 +516,95 @@ class _TagMediaScreenState extends ConsumerState<TagMediaScreen> {
                     title: isScenes ? '这个分类没有视频' : '这个标签没有图片',
                     message: '返回后可以选择其他分类或标签。',
                   )
-                : RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: CustomScrollView(
-                      key: ValueKey(_kind),
-                      controller: _scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      slivers: [
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-                          sliver: SliverLayoutBuilder(
-                            builder: (context, constraints) {
-                              final width = constraints.crossAxisExtent;
-                              final columns = sceneGridColumns(width);
-                              if (isScenes) {
-                                return SliverGrid.builder(
-                                  gridDelegate:
-                                      SliverGridDelegateWithFixedCrossAxisCount(
-                                        crossAxisCount: columns,
-                                        crossAxisSpacing: 11,
-                                        mainAxisSpacing: 18,
-                                        mainAxisExtent: sceneCardExtent(
-                                          BoxConstraints(maxWidth: width),
-                                          context,
-                                          horizontalPadding: 0,
-                                        ),
+                : LayoutBuilder(
+                    builder: (context, outerConstraints) {
+                      final width = outerConstraints.maxWidth - 32;
+                      final columns = sceneGridColumns(width);
+                      final scaler = MediaQuery.textScalerOf(context);
+                      final textHeight =
+                          8 +
+                          scaler.scale(13) * 1.5 +
+                          2 +
+                          scaler.scale(11) * 1.5 +
+                          10;
+                      final cellWidth =
+                          (width - (columns - 1) * 11) / columns;
+                      return RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: CustomScrollView(
+                          key: ValueKey(_kind),
+                          controller: _scrollController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                              sliver: isScenes
+                                  ? SliverGrid.builder(
+                                      gridDelegate:
+                                          SliverGridDelegateWithFixedCrossAxisCount(
+                                            crossAxisCount: columns,
+                                            crossAxisSpacing: 11,
+                                            mainAxisSpacing: 18,
+                                            mainAxisExtent: sceneCardExtent(
+                                              BoxConstraints(maxWidth: width),
+                                              context,
+                                              horizontalPadding: 0,
+                                            ),
+                                          ),
+                                      itemCount: _scenes.length,
+                                      itemBuilder: (_, index) => SceneCard(
+                                        scene: _scenes[index],
+                                        index: index,
                                       ),
-                                  itemCount: _scenes.length,
-                                  itemBuilder: (_, index) => SceneCard(
-                                    scene: _scenes[index],
-                                    index: index,
-                                  ),
-                                );
-                              }
-                              final scaler = MediaQuery.textScalerOf(context);
-                              final textHeight =
-                                  8 +
-                                  scaler.scale(13) * 1.5 +
-                                  2 +
-                                  scaler.scale(11) * 1.5 +
-                                  10;
-                              final cellWidth =
-                                  (width - (columns - 1) * 11) / columns;
-                              return SliverGrid.builder(
-                                gridDelegate:
-                                    SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: columns,
-                                      crossAxisSpacing: 11,
-                                      mainAxisSpacing: 18,
-                                      mainAxisExtent:
-                                          cellWidth * 10 / 16 + textHeight,
+                                    )
+                                  : SliverGrid.builder(
+                                      gridDelegate:
+                                          SliverGridDelegateWithFixedCrossAxisCount(
+                                            crossAxisCount: columns,
+                                            crossAxisSpacing: 11,
+                                            mainAxisSpacing: 18,
+                                            mainAxisExtent:
+                                                cellWidth * 10 / 16 +
+                                                textHeight,
+                                          ),
+                                      itemCount: _images.length,
+                                      itemBuilder: (_, index) => StashImageCard(
+                                        image: _images[index],
+                                        onTap: () =>
+                                            _openImage(_images[index]),
+                                      ),
                                     ),
-                                itemCount: _images.length,
-                                itemBuilder: (_, index) => StashImageCard(
-                                  image: _images[index],
-                                  onTap: () => _openImage(_images[index]),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        if (error != null && !isEmpty)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                children: [
-                                  Text('加载更多失败：$error'),
-                                  TextButton(
-                                    onPressed: () => isScenes
-                                        ? _loadScenes(force: true)
-                                        : _loadImages(force: true),
-                                    child: const Text('重试加载下一页'),
+                            ),
+                            if (error != null && !isEmpty)
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    children: [
+                                      Text('加载更多失败：$error'),
+                                      TextButton(
+                                        onPressed: () => isScenes
+                                            ? _loadScenes(force: true)
+                                            : _loadImages(force: true),
+                                        child: const Text('重试加载下一页'),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
                               ),
-                            ),
-                          ),
-                        if (loading)
-                          const SliverToBoxAdapter(
-                            child: Padding(
-                              padding: EdgeInsets.all(18),
-                              child: Center(child: CircularProgressIndicator()),
-                            ),
-                          ),
-                      ],
-                    ),
+                            if (loading)
+                              const SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: EdgeInsets.all(18),
+                                  child: Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
           ),
         ],

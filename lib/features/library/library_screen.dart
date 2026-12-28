@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -390,86 +391,96 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               data: (data) {
                 final scenes = data.items;
                 final directionLabel = data.direction == 'ASC' ? '升序' : '降序';
-                return RefreshIndicator(
-                  onRefresh: () => notifier.refresh(),
-                  child: CustomScrollView(
-                    controller: _scrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      const SliverToBoxAdapter(
-                        child: ScanStatusCard(readOnly: true),
-                      ),
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-                          child: Row(
-                            children: [
-                              Text(
-                                '${data.total} 部视频',
-                                style: TextStyle(
-                                  color: tokens.textSecondary,
-                                  fontSize: 11.5,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final gridWidth = math.max(0.0, constraints.maxWidth - 32);
+                    return RefreshIndicator(
+                      onRefresh: () => notifier.refresh(),
+                      child: CustomScrollView(
+                        controller: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: [
+                          const SliverToBoxAdapter(
+                            child: ScanStatusCard(readOnly: true),
+                          ),
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    '${data.total} 部视频',
+                                    style: TextStyle(
+                                      color: tokens.textSecondary,
+                                      fontSize: 11.5,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Flexible(
+                                    child: Text(
+                                      '${data.filter == LibraryFilter.all ? '不限' : _filterLabel(data.filter)} · ${selectedSort.label} · $directionLabel',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: tokens.textTertiary,
+                                        fontSize: 11.5,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (scenes.isEmpty)
+                            const SliverFillRemaining(
+                              child: EmptyState(
+                                icon: Icons.filter_alt_off_outlined,
+                                title: '没有匹配的视频',
+                                message: '更换筛选条件后再试。',
+                              ),
+                            )
+                          else
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                              sliver: SceneSliverGrid(
+                                scenes: scenes,
+                                crossAxisExtent: gridWidth,
+                              ),
+                            ),
+                          if (data.loadMoreError != null)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  children: [
+                                    Text('加载更多失败：${data.loadMoreError}'),
+                                    TextButton(
+                                      onPressed: () => notifier.retryLoadMore(),
+                                      child: const Text('重试加载下一页'),
+                                    ),
                                   ],
                                 ),
                               ),
-                              const Spacer(),
-                              Flexible(
-                                child: Text(
-                                  '${data.filter == LibraryFilter.all ? '不限' : _filterLabel(data.filter)} · ${selectedSort.label} · $directionLabel',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: tokens.textTertiary,
-                                    fontSize: 11.5,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
+                            ),
+                          if (data.isLoadingMore)
+                            const SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.all(18),
+                                child: Center(
+                                  child: CircularProgressIndicator(),
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (scenes.isEmpty)
-                        const SliverFillRemaining(
-                          child: EmptyState(
-                            icon: Icons.filter_alt_off_outlined,
-                            title: '没有匹配的视频',
-                            message: '更换筛选条件后再试。',
-                          ),
-                        )
-                      else
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-                          sliver: SceneSliverGrid(scenes: scenes),
-                        ),
-                      if (data.loadMoreError != null)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              children: [
-                                Text('加载更多失败：${data.loadMoreError}'),
-                                TextButton(
-                                  onPressed: () => notifier.retryLoadMore(),
-                                  child: const Text('重试加载下一页'),
-                                ),
-                              ],
                             ),
-                          ),
-                        ),
-                      if (data.isLoadingMore)
-                        const SliverToBoxAdapter(
-                          child: Padding(
-                            padding: EdgeInsets.all(18),
-                            child: Center(child: CircularProgressIndicator()),
-                          ),
-                        ),
-                    ],
-                  ),
+                        ],
+                      ),
+                    );
+                  },
                 );
               },
             ),

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -146,59 +147,69 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     }
 
     final tokens = StashTokens.of(context);
-    return CustomScrollView(
-      controller: _scroll,
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-            child: Text(
-              '点封面上的心形可取消收藏',
-              style: TextStyle(color: tokens.textTertiary, fontSize: 11.5),
-            ),
-          ),
-        ),
-        if (state.loadMoreError != null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Row(
-                children: [
-                  Expanded(child: Text(friendlyError(state.loadMoreError))),
-                  TextButton(
-                    onPressed: () => ref
-                        .read(favoriteScenesProvider.notifier)
-                        .retryLoadMore(),
-                    child: const Text('重试'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          sliver: SceneSliverGrid(scenes: state.items),
-        ),
-        if (state.loadingMore)
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(18),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          ),
-        if (state.hasMore && !state.loadingMore && state.loadMoreError == null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-              child: Center(
-                child: TextButton(
-                  onPressed: _loadMore,
-                  child: const Text('加载更多'),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final gridWidth = math.max(0.0, constraints.maxWidth - 32);
+        return CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                child: Text(
+                  '点封面上的心形可取消收藏',
+                  style: TextStyle(color: tokens.textTertiary, fontSize: 11.5),
                 ),
               ),
             ),
-          ),
-      ],
+            if (state.loadMoreError != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(friendlyError(state.loadMoreError))),
+                      TextButton(
+                        onPressed: () => ref
+                            .read(favoriteScenesProvider.notifier)
+                            .retryLoadMore(),
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              sliver: SceneSliverGrid(
+                scenes: state.items,
+                crossAxisExtent: gridWidth,
+              ),
+            ),
+            if (state.loadingMore)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
+            if (state.hasMore &&
+                !state.loadingMore &&
+                state.loadMoreError == null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                  child: Center(
+                    child: TextButton(
+                      onPressed: _loadMore,
+                      child: const Text('加载更多'),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

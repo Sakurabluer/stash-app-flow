@@ -13,6 +13,7 @@ import 'package:stash_mobile/features/home/home_screen.dart';
 import 'package:stash_mobile/features/library/library_screen.dart';
 import 'package:stash_mobile/features/scanning/scan_provider.dart';
 import 'package:stash_mobile/features/scene_detail/scene_detail_screen.dart';
+import 'package:stash_mobile/features/search/search_screen.dart';
 import 'package:stash_mobile/features/settings/settings_screen.dart';
 import 'package:stash_mobile/features/tags/tag_browsing_screens.dart';
 import 'package:stash_mobile/shared/models/scene.dart';
@@ -164,6 +165,7 @@ void main() {
 
           final screens = <Widget>[
             const HomeScreen(),
+            const SearchScreen(),
             const LibraryScreen(),
             const FavoritesScreen(),
             SceneDetailScreen(sceneId: '0', initialScene: _scene(0)),
@@ -192,5 +194,32 @@ void main() {
         },
       );
     }
+  }
+
+  for (final size in const [Size(360, 800), Size(880, 412)]) {
+    testWidgets(
+      'favorite button stays tappable at ${size.width.toInt()}x${size.height.toInt()} 1.5x',
+      (tester) async {
+        tester.view.reset();
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        SharedPreferences.resetStatic();
+        SharedPreferences.setMockInitialValues({});
+        await tester.pumpWidget(screen(const FavoritesScreen(), size));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        final button = find.byTooltip('收藏').first;
+        expect(button.hitTestable(), findsOneWidget);
+        await tester.tap(button);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byTooltip('取消收藏'), findsWidgets);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   }
 }
