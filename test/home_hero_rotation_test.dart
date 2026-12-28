@@ -92,6 +92,113 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('home hero transition animates progressively then drops old card', (
+    tester,
+  ) async {
+    final scenes = [_scene('a'), _scene('b'), _scene('c')];
+    await tester.pumpWidget(_home(recommended: scenes));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('a'), findsWidgets);
+    final incoming = find.byKey(const ValueKey('hero-incoming'));
+    expect(
+      find.descendant(of: incoming, matching: find.text('a')),
+      findsOneWidget,
+    );
+
+    // 计时触发切换的瞬间，新旧卡片同时在树中，新卡片已可展示。
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('b'), findsWidgets);
+    expect(find.text('a'), findsWidgets);
+    expect(incoming, findsOneWidget);
+    expect(
+      find.descendant(of: incoming, matching: find.text('b')),
+      findsOneWidget,
+    );
+    final outgoing = find.byKey(const ValueKey('hero-outgoing'));
+    expect(outgoing, findsOneWidget);
+    expect(
+      find.descendant(of: outgoing, matching: find.text('a')),
+      findsOneWidget,
+    );
+    expect(tester.widget<IgnorePointer>(outgoing).ignoring, isTrue);
+    expect(
+      find.descendant(of: outgoing, matching: find.byType(ExcludeSemantics)),
+      findsWidgets,
+    );
+
+    // 推进约半程，过渡处于中间状态而非瞬间完成。
+    await tester.pump(const Duration(milliseconds: 260));
+    final opacity = tester.widget<Opacity>(
+      find.byKey(const ValueKey('hero-outgoing-fade')),
+    );
+    expect(opacity.opacity, greaterThan(0));
+    expect(opacity.opacity, lessThan(1));
+    expect(find.text('a'), findsWidgets);
+    expect(
+      find.descendant(of: incoming, matching: find.text('b')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: outgoing, matching: find.text('a')),
+      findsOneWidget,
+    );
+
+    // 超过动画时长后旧卡片移出树，只剩新卡片。
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.byKey(const ValueKey('hero-outgoing')), findsNothing);
+    expect(
+      find.descendant(of: incoming, matching: find.text('b')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: incoming, matching: find.text('a')),
+      findsNothing,
+    );
+    expect(find.text('b'), findsWidgets);
+
+    // 静止时后方预览层不可点击、不进入语义树。
+    final preview = find.byKey(const ValueKey('hero-preview'));
+    expect(preview, findsOneWidget);
+    final previewIgnore = find
+        .ancestor(of: preview, matching: find.byType(IgnorePointer))
+        .first;
+    expect(tester.widget<IgnorePointer>(previewIgnore).ignoring, isTrue);
+    expect(
+      find.ancestor(of: preview, matching: find.byType(ExcludeSemantics)),
+      findsWidgets,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('home hero skips transition when animations are disabled', (
+    tester,
+  ) async {
+    final scenes = [_scene('a'), _scene('b')];
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: _home(recommended: scenes),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('a'), findsWidgets);
+
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('b'), findsWidgets);
+    expect(find.byKey(const ValueKey('hero-outgoing')), findsNothing);
+    expect(find.byKey(const ValueKey('hero-incoming')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
   testWidgets('home hero stays on a single fallback scene without rotating', (
     tester,
   ) async {

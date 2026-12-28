@@ -178,15 +178,51 @@ class _HeroCarousel extends StatefulWidget {
   State<_HeroCarousel> createState() => _HeroCarouselState();
 }
 
-class _HeroCarouselState extends State<_HeroCarousel> {
+const _heroHeight = 330.0;
+const _heroRadius = 24.0;
+
+class _HeroCarouselState extends State<_HeroCarousel>
+    with SingleTickerProviderStateMixin {
   static const _interval = Duration(seconds: 5);
+  static const _transitionDuration = Duration(milliseconds: 520);
+  // 后层卡片相对前景卡片的缩小与下移量。
+  static const _stackScale = 0.94;
+  static const _stackOffset = 14.0;
+
   Timer? _timer;
+  late final AnimationController _controller;
   int _index = 0;
+  int? _outgoingIndex;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
     super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: _transitionDuration,
+    )..addStatusListener(_handleStatus);
     _restartTimer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduceMotion && _outgoingIndex != null) {
+      // 过渡进行中开启减弱动画时立即结束过渡，不残留旧卡片。
+      _controller.stop();
+      _outgoingIndex = null;
+    }
+    _reduceMotion = reduceMotion;
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        mounted &&
+        _outgoingIndex != null) {
+      setState(() => _outgoingIndex = null);
+    }
   }
 
   @override
@@ -201,26 +237,53 @@ class _HeroCarouselState extends State<_HeroCarousel> {
           (i) => oldIds[i] != newIds[i],
         ).any((different) => different);
     if (changed) {
+      _resetTransition();
       _index = 0;
       _restartTimer();
     } else if (_index >= widget.scenes.length) {
+      _resetTransition();
       _index = 0;
+      _restartTimer();
     }
+  }
+
+  /// 只停止并清空过渡状态，不在构建阶段改写 controller 值以免触发
+  /// 子组件在 build 期间 markNeedsBuild；下一次 `_advance` 会从 0 开始。
+  void _resetTransition() {
+    _controller.stop();
+    _outgoingIndex = null;
   }
 
   void _restartTimer() {
     _timer?.cancel();
     _timer = null;
     if (widget.scenes.length <= 1) return;
-    _timer = Timer.periodic(_interval, (_) {
-      if (!mounted || widget.scenes.length <= 1) return;
-      setState(() => _index = (_index + 1) % widget.scenes.length);
+    _timer = Timer.periodic(_interval, (_) => _advance());
+  }
+
+  void _advance() {
+    if (!mounted || widget.scenes.length <= 1) return;
+    final next = (_index + 1) % widget.scenes.length;
+    if (_reduceMotion) {
+      _resetTransition();
+      setState(() => _index = next);
+      return;
+    }
+    _controller.stop();
+    _controller.value = 0;
+    setState(() {
+      _outgoingIndex = _index;
+      _index = next;
     });
+    _controller.forward(from: 0);
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _timer = null;
+    _controller.removeStatusListener(_handleStatus);
+    _controller.dispose();
     super.dispose();
   }
 
@@ -233,8 +296,99 @@ class _HeroCarouselState extends State<_HeroCarousel> {
       _timer?.cancel();
       _timer = null;
     }
-    final index = _index.clamp(0, widget.scenes.length - 1);
-    return _Hero(scene: widget.scenes[index]);
+    final scenes = widget.scenes;
+    if (scenes.isEmpty) return const SizedBox.shrink();
+    final index = _index.clamp(0, scenes.length - 1);
+    final outgoingIndex = _outgoingIndex;
+    final outgoingScene =
+        outgoingIndex != null && outgoingIndex >= 0 && outgoingIndex < scenes.length
+        ? scenes[outgoingIndex]
+        : null;
+    final nextIndex = scenes.length > 1 ? (index + 1) % scenes.length : null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+      child: SizedBox(
+        height: _heroHeight,
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final progress = outgoingScene == null
+                ? 1.0
+                : Curves.easeOutCubic.transform(_controller.value);
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // 静止时在当前卡片后方露出下一张卡片的图片层。
+                if (outgoingScene == null && nextIndex != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: Transform.translate(
+                          offset: const Offset(0, _stackOffset),
+                          child: Transform.scale(
+                            scale: _stackScale,
+                            child: _HeroPreview(
+                              key: const ValueKey('hero-preview'),
+                              scene: scenes[nextIndex],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Positioned.fill(
+                  child: Transform.translate(
+                    key: const ValueKey('hero-incoming'),
+                    offset: Offset(0, _stackOffset * (1 - progress)),
+                    child: Transform.scale(
+                      scale: _stackScale + (1 - _stackScale) * progress,
+                      child: _Hero(scene: scenes[index]),
+                    ),
+                  ),
+                ),
+                if (outgoingScene != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      key: const ValueKey('hero-outgoing'),
+                      child: ExcludeSemantics(
+                        child: Opacity(
+                          key: const ValueKey('hero-outgoing-fade'),
+                          opacity: 1 - progress,
+                          child: FractionalTranslation(
+                            translation: Offset(-0.38 * progress, 0),
+                            child: Transform.rotate(
+                              angle: -0.04 * progress,
+                              child: Transform.scale(
+                                scale: 1 - 0.03 * progress,
+                                child: _Hero(scene: outgoingScene),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// 堆叠位后层只渲染封面图片，避免重复的文字、按钮与语义节点。
+class _HeroPreview extends StatelessWidget {
+  const _HeroPreview({super.key, required this.scene});
+
+  final Scene scene;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(_heroRadius),
+      child: SizedBox(height: _heroHeight, child: SceneImage(scene: scene)),
+    );
   }
 }
 
@@ -246,122 +400,117 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = StashTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
-      child: PressableScale(
-        borderRadius: BorderRadius.circular(24),
-        onTap: () => context.push('/scenes/${scene.id}', extra: scene),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: SizedBox(
-            height: 330,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                SceneImage(scene: scene),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x000E1816),
-                        Color(0x470E1816),
-                        Color(0xDB0E1816),
-                      ],
-                      stops: [0.28, 0.56, 1],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: 18,
-                  right: 18,
-                  bottom: 18,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: const Color(0x33FFFFFF),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          child: Text(
-                            '随机发现',
-                            style: TextStyle(
-                              color: tokens.onPlayer,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.08,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        scene.displayTitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tokens.onPlayer,
-                          fontSize: 24,
-                          height: 1.22,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${scene.durationLabel} · ${scene.qualityLabel} · ${scene.playCount} 次播放',
-                        style: TextStyle(
-                          color: tokens.onPlayer.withValues(alpha: 0.78),
-                          fontSize: 12,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          FilledButton.icon(
-                            onPressed: () => context.push(
-                              '/player/${scene.id}',
-                              extra: scene,
-                            ),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: tokens.playerBackground,
-                              minimumSize: const Size(0, 44),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                              ),
-                            ),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('播放'),
-                          ),
-                          const SizedBox(width: 10),
-                          IconButton(
-                            tooltip: '查看详情',
-                            onPressed: () => context.push(
-                              '/scenes/${scene.id}',
-                              extra: scene,
-                            ),
-                            icon: const Icon(Icons.info_outline_rounded),
-                            style: IconButton.styleFrom(
-                              backgroundColor: const Color(0x33FFFFFF),
-                              foregroundColor: tokens.onPlayer,
-                              minimumSize: const Size.square(44),
-                            ),
-                          ),
-                        ],
-                      ),
+    return PressableScale(
+      borderRadius: BorderRadius.circular(_heroRadius),
+      onTap: () => context.push('/scenes/${scene.id}', extra: scene),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(_heroRadius),
+        child: SizedBox(
+          height: _heroHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              SceneImage(scene: scene),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x000E1816),
+                      Color(0x470E1816),
+                      Color(0xDB0E1816),
                     ],
+                    stops: [0.28, 0.56, 1],
                   ),
                 ),
-              ],
-            ),
+              ),
+              Positioned(
+                left: 18,
+                right: 18,
+                bottom: 18,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0x33FFFFFF),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          '随机发现',
+                          style: TextStyle(
+                            color: tokens.onPlayer,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.08,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      scene.displayTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: tokens.onPlayer,
+                        fontSize: 24,
+                        height: 1.22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${scene.durationLabel} · ${scene.qualityLabel} · ${scene.playCount} 次播放',
+                      style: TextStyle(
+                        color: tokens.onPlayer.withValues(alpha: 0.78),
+                        fontSize: 12,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => context.push(
+                            '/player/${scene.id}',
+                            extra: scene,
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: tokens.playerBackground,
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                          ),
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: const Text('播放'),
+                        ),
+                        const SizedBox(width: 10),
+                        IconButton(
+                          tooltip: '查看详情',
+                          onPressed: () => context.push(
+                            '/scenes/${scene.id}',
+                            extra: scene,
+                          ),
+                          icon: const Icon(Icons.info_outline_rounded),
+                          style: IconButton.styleFrom(
+                            backgroundColor: const Color(0x33FFFFFF),
+                            foregroundColor: tokens.onPlayer,
+                            minimumSize: const Size.square(44),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
