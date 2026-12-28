@@ -1,8 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 应用级设置（当前仅字体大小），不按服务器隔离，清理缓存不会删除。
+/// 应用级设置（字体大小、自动连播），不按服务器隔离，清理缓存不会删除。
 const appFontScaleKey = 'app_font_scale_v1';
+const playerAutoPlayNextKey = 'player_auto_play_next_v1';
 
 final appFontScaleOptions = <double, String>{1.0: '标准', 1.15: '大', 1.3: '特大'};
 
@@ -55,6 +56,48 @@ class AppFontScaleController extends Notifier<double> {
       await preferences.setDouble(appFontScaleKey, normalized);
     } catch (_) {
       // 偏好保存失败时保持本次会话生效，下次启动回退默认值。
+    }
+  }
+}
+
+
+final playerAutoPlayNextProvider =
+    NotifierProvider<PlayerAutoPlayNextController, bool>(
+      PlayerAutoPlayNextController.new,
+    );
+
+class PlayerAutoPlayNextController extends Notifier<bool> {
+  bool _userModified = false;
+  bool _disposed = false;
+
+  @override
+  bool build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    Future.microtask(_load);
+    return false;
+  }
+
+  Future<void> _load() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final raw = preferences.get(playerAutoPlayNextKey);
+      final stored = raw is bool ? raw : false;
+      if (!_disposed && !_userModified && stored != state) state = stored;
+    } catch (_) {
+      // 测试或存储不可用时保持默认关闭自动连播。
+    }
+  }
+
+  Future<void> setEnabled(bool value) async {
+    if (value == state) return;
+    _userModified = true;
+    state = value;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(playerAutoPlayNextKey, value);
+    } catch (_) {
+      // 保存失败时保持本次会话生效，下次启动回退默认值。
     }
   }
 }

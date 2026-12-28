@@ -14,6 +14,7 @@ import '../features/directories/directory_providers.dart';
 import '../features/directories/directory_screen.dart';
 import '../features/scanning/scan_provider.dart';
 import '../features/onboarding/connect_screen.dart';
+import '../features/player/playback_queue.dart';
 import '../features/player/player_screen.dart';
 import '../features/scene_detail/scene_detail_screen.dart';
 import '../features/search/search_screen.dart';
@@ -212,10 +213,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/player/:id',
-        builder: (_, state) => PlayerScreen(
-          sceneId: state.pathParameters['id']!,
-          initialScene: state.extra as Scene?,
-        ),
+        builder: (_, state) {
+          final extra = state.extra;
+          final args = extra is PlayerRouteArgs ? extra : null;
+          return PlayerScreen(
+            sceneId: state.pathParameters['id']!,
+            initialScene: args?.scene ?? (extra is Scene ? extra : null),
+            queue: args?.queue,
+          );
+        },
       ),
       GoRoute(
         path: '/scene-categories',

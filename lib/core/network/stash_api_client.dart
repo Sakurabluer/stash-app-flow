@@ -57,11 +57,17 @@ class StashApiClient {
       if (status == 401 || status == 403) {
         throw const StashApiException('API Key 无效或权限不足');
       }
+      final isMutation = document.trimLeft().startsWith('mutation');
+      final definitelyNotSent =
+          error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.connectionError ||
+          error.type == DioExceptionType.badCertificate ||
+          error.type == DioExceptionType.cancel;
       throw StashApiException(
         error.type == DioExceptionType.connectionTimeout
             ? '连接服务器超时'
             : '无法连接 Stash Server',
-        requestMayHaveSucceeded: document.trimLeft().startsWith('mutation'),
+        requestMayHaveSucceeded: isMutation && !definitelyNotSent,
       );
     }
   }
@@ -330,6 +336,42 @@ class StashApiClient {
     );
     final byId = {for (final scene in scenes) scene.id: scene};
     return ids.map((id) => byId[id]).whereType<Scene>().toList();
+  }
+
+  /// Saves playback progress. [playDuration] is an increment in seconds added
+  /// to the server's stored play_duration; [resumeTime] overwrites resume_time.
+  Future<bool> saveSceneActivity({
+    required String id,
+    required double resumeTime,
+    required double playDuration,
+  }) async {
+    final data = await _query(
+      r'''
+      mutation SceneSaveActivity($id: ID!, $resumeTime: Float!, $playDuration: Float!) {
+        sceneSaveActivity(id: $id, resume_time: $resumeTime, playDuration: $playDuration)
+      }
+    ''',
+      variables: <String, dynamic>{
+        'id': id,
+        'resumeTime': resumeTime,
+        'playDuration': playDuration,
+      },
+    );
+    return data['sceneSaveActivity'] == true;
+  }
+
+  /// Records one play for [id] and returns the updated play count.
+  Future<int> addScenePlay(String id) async {
+    final data = await _query(
+      r'''
+      mutation SceneAddPlay($id: ID!) {
+        sceneAddPlay(id: $id) { count history }
+      }
+    ''',
+      variables: <String, dynamic>{'id': id},
+    );
+    final result = Map<String, dynamic>.from(data['sceneAddPlay'] as Map);
+    return (result['count'] as num?)?.round() ?? 0;
   }
 
   Future<ScanConfiguration> scanConfiguration() async {

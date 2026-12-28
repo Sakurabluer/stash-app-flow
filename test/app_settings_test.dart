@@ -142,6 +142,44 @@ void main() {
     expect(container.read(appFontScaleProvider), 1.0);
   });
 
+  test('auto play next defaults off, loads and persists changes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final sub = container.listen(playerAutoPlayNextProvider, (_, _) {});
+    addTearDown(sub.close);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(playerAutoPlayNextProvider), isFalse);
+
+    await container.read(playerAutoPlayNextProvider.notifier).setEnabled(true);
+    expect(container.read(playerAutoPlayNextProvider), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(playerAutoPlayNextKey), isTrue);
+
+    final restored = ProviderContainer();
+    addTearDown(restored.dispose);
+    final restoredSub = restored.listen(
+      playerAutoPlayNextProvider,
+      (_, _) {},
+    );
+    addTearDown(restoredSub.close);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(restored.read(playerAutoPlayNextProvider), isTrue);
+  });
+
+  test('auto play next ignores corrupt value and user choice wins', () async {
+    SharedPreferences.setMockInitialValues({playerAutoPlayNextKey: 'yes'});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final sub = container.listen(playerAutoPlayNextProvider, (_, _) {});
+    addTearDown(sub.close);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(playerAutoPlayNextProvider), isFalse);
+  });
+
   test('image cache clear runs disk clear and reports failure', () async {
     var called = 0;
     final ok = await clearStashImageCache(clearDisk: () async => called++);
