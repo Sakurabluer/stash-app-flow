@@ -1,6 +1,6 @@
 /// 应用版本信息；与 pubspec.yaml 的 version 保持一致（有测试校验）。
-const appVersion = '1.2.3';
-const appBuildNumber = '5011';
+const appVersion = '1.3.0';
+const appBuildNumber = '5012';
 const appVersionLabel = '$appVersion+$appBuildNumber';
 
 /// 内置隐私说明摘要，内容与仓库 PRIVACY.md 保持一致，避免运行时读取外部文件。
